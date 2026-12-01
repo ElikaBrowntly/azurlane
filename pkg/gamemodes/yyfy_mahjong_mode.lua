@@ -1,33 +1,45 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- 夜隐浮云·麻将模式定义
 -- 规则：雀魂/立直麻将（三赤、有击飞、无古役、无番缚、有振听、有食断、有立直）
--- 四人游戏，初始每人 25000 点，半庄两圈（东场 4 局 + 南场 4 局，round>8）结束后按点数判胜。
+-- 四人局初始每人 25000 点；三人局（三麻）初始每人 35000 点、返し点 40000 点。
+-- 半庄两圈（东场 4 局 + 南场 4 局，round>8）结束后按点数判胜。
+-- 三麻：去掉 2~8 万共 108 张、无吃、可拔北，北为特殊牌，不作为任何人的自风。
 -- 庄家随机东起（主公），逆时针行牌，门风随庄家旋转、场风东/南，均计入起胡役。
 -- 占位牌由 yyfy_mahjong_tiles 提供，具体牌面由作者后续补充。
 
 local desc_yyfy_mahjong = [[
   # 夜隐浮云·麻将
 
-  <font color='red' >基于雀魂（立直麻将）规则的四人民间麻将。</font>
+  <font color='red' >基于雀魂（立直麻将）规则的三人 / 四人民间麻将。</font>
 
   一. 用牌
 
   - 万筒索数牌 1~9 各 4 张（其中红五仅 1 张，其余 3 张），字牌東南西北白發中各 4 张，共 136 张。
+  - 三麻：去掉 2~8 万共 28 张，共 108 张；红五为 0p / 0s。北为特殊牌，可留手也可拔北。
 
   二. 基本规则
 
-  - 四人游戏，初始每人 25000 点，按点数结算（有击飞：点数为负立即结束，0 分不击飞；此时不足 1000 分不能立直）。
+  - 四人局每人 25000 点，三麻每人 35000 点，按点数结算（有击飞：点数为负立即结束，0 分不击飞；此时不足 1000 分不能立直）。
   - 庄家起手 14 张，闲家 13 张；碰、杠、吃、立直、胡均在被切牌时询问。
   - 三赤：红五作赤宝牌计 1 番。有食断：副露后仍可断幺。无古役、无番缚（0 番按 1 番结算）。
   - 有振听：牌河含有自己听牌时不荣（可自摸）。有立直（含一发）。
   - 每杠翻一张指示牌、摸岭上一张，四杠后除非岭上开花否则流局。
   - 流局听牌结算：1 人听其余各给 1000；2 人听两个没听者各给听牌者 1500；3 人听没听者给其他人各 1000。
-  - 半庄共 8 局（东场 4 局 + 南场 4 局），结束后按点数排出 1-4 位；同分按东一局初始位次（東＞南＞西＞北）排序。
-  - 有西入（地方规则开关）：南四过庄后若无人达到 30000 点，则由最初庄家续坐西一局（门风仍东、场风转西），此后每局结束有人达 30000 立即终局（无刷分），最多打到北四强制结束。
+  - 半庄共 8 局（东场 4 局 + 南场 4 局），结束后按点数排出 1-4 位；同分按东一局初始位次排序。
+  - 有西入（地方规则开关）：南四过庄后若无人达到返し点（四麻 30000 / 三麻 40000），则由最初庄家续坐西一局（门风仍东、场风转西），此后每局结束有人达返し点立即终局（无刷分），最多打到北四强制结束。
   - 有地方规则：两立直（第一巡无人鸣牌时立直，2 番）、四风连打（第一巡四家打出同一风牌则流局）、流局满贯（流局时弃牌全幺九且未被鸣者视为满贯自摸）、一炮双响。
   - 随机选一人东起为庄（主公），其余为反贼；逆时针行牌。庄家和牌或流局时庄家听牌则连庄，否则下家为新庄。
 
-  三. 役与番（计分与雀魂一致）
+  三. 三麻（三人麻将）
+
+  - 只有东、南、西三家，座次排列与四麻相同；北不是任何人的自风。庄家决定与连庄方式同四麻。
+  - 无吃，副露只有碰、杠。手中持有北时，摸牌后可「拔北」：相当于补花，从岭上补一张；若自摸，可成立岭上开花。
+  - 拔北算鸣牌，会破坏一发，并使此后他人的地和、九种九牌、两立直无法出现；但不算副露，不破坏门前清，也不计入手牌（断幺九、清一色等役不计北）。
+  - 每拔一张北 +1 番，显示为「拔北宝牌」；留在手牌中未拔的北不计。若宝牌指示牌为西，则每有一张西指示牌，手牌中的北与拔出的北都额外 +1 番（计入「宝牌」栏）。
+  - 手牌听北者可以荣和别家的拔北牌，但不视为抢杠。碰牌后不能立即拔北（未摸牌）；杠后摸了岭上牌则可以拔北。
+  - 起始 35000 点，返し点 40000 点。
+
+  四. 役与番（计分与雀魂一致）
 
   - 1番1000 / 2番2000 / 3番3900 / 4-5番8000 / 6-7番12000 / 8-10番16000 / 11-12番24000 / 13番32000。
   - 荣胡时庄家被荣为子家的 1.5 倍；自摸按 300/500、500/1000 等子/庄分付。
@@ -37,6 +49,35 @@ local desc_yyfy_mahjong = [[
 
 local W = require "ui_emu.preferences"
 local RULES = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_rules"
+
+-- 麻将模式人机选将池：优先使用雀魂扩展（MahjongSoul_hs）中的武将。
+-- 仅当服务器安装并在本房间启用了该扩展包时才生效，否则回退到所有可用武将。
+local function getMahjongSoulGeneralPool()
+  local target_package = "MahjongSoul_hs"
+  local pkg = Fk.packages[target_package]
+  if not pkg or pkg.type ~= Package.GeneralPack then return {} end
+
+  -- 通过扩展包索引确认该包确实随扩展安装（兼容不同的扩展加载方式）
+  local installed = false
+  for _, extension in ipairs(Fk.extension_names) do
+    for _, package_name in ipairs(Fk.extensions[extension] or {}) do
+      if package_name == target_package then
+        installed = true
+        break
+      end
+    end
+    if installed then break end
+  end
+  if not installed then return {} end
+
+  local pool = {}
+  for _, g in ipairs(pkg.generals) do
+    if Fk:canUseGeneral(g.name) then
+      table.insert(pool, g.name)
+    end
+  end
+  return pool
+end
 
 local yyfy_mahjong_getLogic = function()
   local yyfy_mahjong_logic = GameLogic:subclass("yyfy_mahjong_logic")
@@ -54,7 +95,13 @@ local yyfy_mahjong_getLogic = function()
     GameLogic.initialize(self, room)
     -- 应用创建房间时选择的"游戏规则"预设（未选择时回退到雀魂规则）
     RULES.applyPreset(room:getSettings("yyfy_mj_rule_preset"))
-    self.role_table = { nil, nil, nil, { "lord", "rebel", "rebel", "rebel" } }
+    -- 三麻 3 人（1 庄 + 2 闲）、四麻 4 人（1 庄 + 3 闲）
+    self.role_table = {
+      nil,
+      nil,
+      { "lord", "rebel", "rebel" },
+      { "lord", "rebel", "rebel", "rebel" },
+    }
     self.room.settings._game.luckTime = 0
   end
 
@@ -75,12 +122,15 @@ local yyfy_mahjong_getLogic = function()
     local players = room.players
     room:setCurrent(players[1])
     local all_generals = table.map(Fk:getAllGenerals(), function(g) return g.name end) or { "liubei" }
+    -- 人机选将：优先从雀魂扩展的武将中随机，未安装/未启用时回退到全部武将
+    local ai_generals = getMahjongSoulGeneralPool()
+    if #ai_generals == 0 then ai_generals = all_generals end
 
     for _, p in ipairs(players) do
       if p.id > 0 then
         p.general = p._splayer:getAvatar() or "liubei"
       else
-        p.general = room:tableRandomPick(all_generals)
+        p.general = room:tableRandomPick(ai_generals)
       end
       room:broadcastProperty(p, "general")
       room:broadcastProperty(p, "deputyGeneral")
@@ -98,6 +148,8 @@ local yyfy_mahjong_getLogic = function()
       room:handleAddLoseSkills(p, "yyfy_mj_riichi", nil, false, true)
       room:handleAddLoseSkills(p, "yyfy_mj_ron", nil, false, true)
       room:handleAddLoseSkills(p, "yyfy_mj_tsumo", nil, false, true)
+      -- 三麻拔北（四麻不会触发，保留技能无副作用）
+      room:handleAddLoseSkills(p, "yyfy_mj_kita", nil, false, true)
     end
   end
 
@@ -106,11 +158,12 @@ end
 
 local yyfy_mahjong_mode = fk.CreateGameMode {
   name = "yyfy_mahjong",
-  playerNums = { 4 },
+  -- 三人麻将 / 四人麻将（升序：加号增加人数、减号减少人数）
+  playerNums = { 3, 4 },
   logic = yyfy_mahjong_getLogic,
   rule = "#yyfy_mahjong_rule&",
   is_counted = function(self, room)
-    return #room.players >= 4
+    return #room.players >= 3
   end,
   whitelist = function(self, pkg)
     if pkg.type ~= Package.CardPack then return true end
@@ -131,24 +184,34 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
     end
     -- 数牌：1~9 各 4 张，其中 5 的若干张换作红五（0 结尾）；点数 = 牌面数字（红五=5）
     -- 赤宝牌数量（RULES.redFives）：0 = 无赤；1 = 三赤（各花色 1 张）；2 = 四赤（筒子 2 张）
+    -- 三麻：去掉 2~8 万（共 28 张），牌堆共 108 张；红五只保留 0p / 0s。
     -- 开局时再次按房间设置应用预设，确保与玩家最终选择一致
     RULES.applyPreset(room:getSettings("yyfy_mj_rule_preset"))
+    local sanma = #room.players == 3
     for _, s in ipairs{ "m", "p", "s" } do
       for i = 1, 9 do
-        if i == 5 then
-          local redCount = RULES.redFives or 1
-          local red
-          if redCount <= 0 then red = 0
-          elseif redCount == 1 then red = 1
-          else red = (s == "p") and 2 or 1 end
-          printNTimes(("yyfy_5%s"):format(s), 4 - red, 5)
-          printNTimes(("yyfy_0%s"):format(s), red, 5)
-        else
-          printNTimes(("yyfy_%d%s"):format(i, s), 4, i)
+        -- 三麻没有 2~8 万
+        if not (sanma and s == "m" and i >= 2 and i <= 8) then
+          if i == 5 then
+            local redCount = RULES.redFives or 1
+            local red
+            if sanma then
+              if redCount <= 0 then red = 0
+              else red = (redCount == 2 and s == "p") and 2 or 1 end
+            else
+              if redCount <= 0 then red = 0
+              elseif redCount == 1 then red = 1
+              else red = (s == "p") and 2 or 1 end
+            end
+            printNTimes(("yyfy_5%s"):format(s), 4 - red, 5)
+            printNTimes(("yyfy_0%s"):format(s), red, 5)
+          else
+            printNTimes(("yyfy_%d%s"):format(i, s), 4, i)
+          end
         end
       end
     end
-    -- 字牌：東南西北白發中各 4 张
+    -- 字牌：東南西北白發中各 4 张（三麻的北既可留手，也可拔北）
     for _, h in ipairs{ "ton", "nan", "sha", "pei", "haku", "hatsu", "chun" } do
       printNTimes("yyfy_" .. h, 4, 1)
     end
@@ -170,7 +233,7 @@ Fk:addMiniGame {
 }
 
 Fk:loadTranslationTable {
-  ["yyfy_mahjong"] = "四人麻将",
+  ["yyfy_mahjong"] = "麻将（三/四人）",
   [":yyfy_mahjong"] = desc_yyfy_mahjong,
   ["yyfy_mahjong_surrender"] = "麻将模式下不可投降",
   ["yyfy_mahjong_tiles"] = "夜隐浮云·麻将牌",
@@ -184,6 +247,7 @@ Fk:loadTranslationTable {
   ["yyfy_mj_kan"] = "杠",
   ["yyfy_mj_kan_act"] = "杠",
   ["yyfy_mj_kakan_act"] = "杠",
+  ["yyfy_mj_kita"] = "拔北",
   ["yyfy_mj_chi"] = "吃",
   ["yyfy_mj_riichi"] = "立直",
   ["yyfy_mj_ron"] = "荣和",
@@ -212,6 +276,7 @@ Fk:loadTranslationTable {
   [":yyfy_mj_riichi"] = "在门前清（未进行任何副露）状态下达到听牌状态，可以支付1000分立直，宣告听牌，此后不能改变听牌型；但奖励玩家在胡牌时多计入1番，且可以翻开里宝牌。",
   [":yyfy_mj_ron"] = "在有役且未振听情况下，别家打出自家听牌待牌，可以胡牌，结束该本场，该家向你支付分数。",
   [":yyfy_mj_tsumo"] = "在有役情况下，自己摸到自家听牌待牌，可以自摸，结束该本场，所有人向你支付分数。",
+  [":yyfy_mj_kita"] = "三麻专用：手中持有北时，在摸牌后可拔北。拔北相当于补花，从岭上补一张牌；北不计入手牌与副露，每拔一张 +1 番（拔北宝牌），岭上自摸可成立岭上开花。听北者可荣和别家的拔北牌（不视为抢杠）。",
 
   ["#yyfy_mj_round"] = "第 %arg 局开始，庄家为 %arg2",
   ["#yyfy_mj_renchan"] = "%arg 连庄！",
@@ -222,6 +287,7 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_discard_tsumogiri"] = "%arg 摸切了 %arg2",
   ["#yyfy_mj_discard_tegiri"] = "%arg 手切了 %arg2",
   ["#yyfy_mj_riichi_log"] = "%arg 立直！",
+  ["#yyfy_mj_kita_log"] = "%arg 拔北",
   ["#yyfy_mj_kan_log"] = "%arg %arg2了 %arg3",
   ["#yyfy_mj_claim_log"] = "%arg %arg2了 %arg3",
   ["#yyfy_mj_win"] = "%arg 和牌！%arg2 番 %arg3 点",
@@ -253,6 +319,7 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_riichi_confirm_prompt"] = "确定立直吗？点击取消将放弃立直",
   ["#yyfy_mj_riichi_discard_prompt"] = "立直宣言：请选择要打出的牌（之后不可改听）",
   ["#yyfy_mj_act_prompt"] = "请选择操作",
+  ["#yyfy_mj_kita_prompt"] = "手中持有北，是否拔北（从岭上补一张）？",
 
   ["yyfy_mj_dora"] = "宝牌",
   ["yyfy_mj_ura"] = "里宝牌",
@@ -307,6 +374,7 @@ Fk:loadTranslationTable {
   ["yyfy_yaku_sankantsu"] = "三杠子",
   ["yyfy_yaku_chiitoi"] = "七对子",
   ["yyfy_yaku_dora"] = "宝牌",
+  ["yyfy_yaku_kita"] = "拔北宝牌",
   ["yyfy_yaku_ura"] = "里宝牌",
   ["yyfy_yaku_aka"] = "红宝牌",
   -- 古役（RULES.oldYaku）

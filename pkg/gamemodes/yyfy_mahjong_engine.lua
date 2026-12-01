@@ -2,12 +2,14 @@
 -- 夜隐浮云·麻将模式核心引擎
 -- 规则概要（雀魂/立直麻将）：
 --   三赤、有击飞、无古役、无番缚、有振听、有食断、有立直
---   四人游戏，初始 25000 点；西入开关（RULES.seiu）见文件开头规则开关表：
---     开启则半庄（南四过庄）后无人达 30000 续战西场/北场，每局结束立即判定无刷分，最多至北四；
+--   四人局初始 25000 点；三人局（三麻）初始 35000 点、返し点 40000 点。
+--   西入开关（RULES.seiu）见文件开头规则开关表：
+--     开启则半庄（南四过庄）后无人达返し点续战西场/北场，每局结束立即判定无刷分，最多至北四；
 --     关闭则东场 4 局 + 南场 4 局，round>8 按点数判胜
 --   庄家随机东起（主公），逆时针行牌，门风随庄家旋转（庄家门风恒为东）、
 --   场风按局数取东/南/西/北，均计入起胡役
---   牌堆 136 张：数牌 108（含红五三张）+ 字牌 28
+--   四麻牌堆 136 张：数牌 108（含红五三张）+ 字牌 28
+--   三麻牌堆 108 张：去掉 2~8 万（28 张），无吃、可拔北，北为特殊牌
 -- 主入口：M.Run(room, players, skill_name)，同步阻塞驱动整局游戏
 -- 对局状态持久化在 room:setTag("yyfy_mj_state", state)
 
@@ -19,6 +21,23 @@ local M = {}
 -- 通过组合各开关状态形成不同的预设规则。
 --------------------------------------------------------------------------
 local RULES = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_rules"
+
+--------------------------------------------------------------------------
+-- 三麻（三人麻将）判定与参数
+-- 三麻：牌堆 108 张（去掉 2~8 万）、无吃、可拔北、起始 35000 点 / 返し点 40000 点；
+-- 只有东南西三家，北为特殊牌，不作为任何人的自风。
+--------------------------------------------------------------------------
+local function isSanma(state)
+  return #state.players == 3
+end
+
+local function startPointsOf(state)
+  return isSanma(state) and (RULES.sanmaStartScore or 35000) or (RULES.startScore or 25000)
+end
+
+local function returnPointsOf(state)
+  return isSanma(state) and (RULES.sanmaReturnScore or 40000) or (RULES.returnScore or 30000)
+end
 
 -- 役满权重累计（单倍=1，双倍=2，复合役满求和），用于计算倍数与结算总分
 local function yakumanWeightSum(list)
@@ -1112,7 +1131,9 @@ local function computeFu(state, p, info, form, waitType, winGroup)
     if q == state.dealer then dealerIdx = i end
     if q == p then selfIdx = i end
   end
-  local selfWind = 27 + (selfIdx - dealerIdx + 4) % 4
+  -- 自风随人数回绕：三麻只有东南西，北不是任何人的自风
+  local seatN = #state.players
+  local selfWind = 27 + (selfIdx - dealerIdx + seatN) % seatN
   local pr = form.pair
   if pr == 31 or pr == 32 or pr == 33 then fu = fu + 2 end
   -- 连风雀头（场风与自风相同，如东场庄家的东雀头）：按开关 2 符或 4 符
@@ -1218,8 +1239,9 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   for i, q in ipairs(state.players) do
     if q == p then selfIdx = i break end
   end
-  -- 自风：庄=東，逆时针依次南西北；与场风重合时只计一次
-  local selfWind = 27 + (selfIdx - dealerIdx + 4) % 4
+  -- 自风：庄=東，逆时针依次南西北；三麻只有东南西，北不是任何人的自风
+  local seatN = #state.players
+  local selfWind = 27 + (selfIdx - dealerIdx + seatN) % seatN
 
   -- 全牌类型（手牌 + 副露；荣时弃牌已并入 tiles），供字一色等全局判定使用
   local all = table.simpleClone(tiles)
@@ -1582,6 +1604,20 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
       end
     end
   end
+  -- 三麻拔北的宝牌：宝牌指示牌为「西」时，每有一张西指示牌，每张拔出的北额外 +1 番。
+  -- 手牌中未拔的北按普通宝牌计算（上面已计入）；拔出的北不入手牌，故在此单独补计，
+  -- 与拔北宝牌（每张 +1）分别记在不同栏，但都算在「宝牌」这一栏。
+  if RULES.omoteDora and isSanma(state) then
+    local kitaN = state.kita_count[p.id] or 0
+    if kitaN > 0 then
+      for i = 1, state.dora_count do
+        local ind = state.indicator[i]
+        if ind and cardTypeOf(ind) == 29 then
+          doraHan = doraHan + kitaN
+        end
+      end
+    end
+  end
   if doraHan > 0 then
     han = han + doraHan
     table.insert(dora, { key = "yyfy_yaku_dora", han = doraHan })
@@ -1597,6 +1633,14 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
     if uraHan > 0 then
       han = han + uraHan
       table.insert(dora, { key = "yyfy_yaku_ura", han = uraHan })
+    end
+  end
+  -- 三麻拔北宝牌：每拔出一个北 +1 番（只计番、不算役；手牌中未拔的北不计）
+  if isSanma(state) then
+    local kitaHan = state.kita_count[p.id] or 0
+    if kitaHan > 0 then
+      han = han + kitaHan
+      table.insert(dora, { key = "yyfy_yaku_kita", han = kitaHan })
     end
   end
   -- 赤宝牌：按牌名（yyfy_0m/p/s）识别，与普通五区分开；每张 1 番，三赤最多 3 番、四赤最多 4 番
@@ -1969,6 +2013,22 @@ end
 -- kanKind / kanTile：杠的种类（"明杠"/"暗杠"/"加杠"）与杠的牌类型，用于播报
 -- deferDora：明杠/加杠且未开启"明杠宝牌即翻"时为 true，宝牌推迟到开杠者切牌后再翻
 -- kanFrom：大明杠时为放铳（打出第四张杠牌）的玩家 id，用于四杠子包牌责任判定
+-- 从岭上摸一张牌。返回摸到的牌 id；无牌可摸时返回 nil
+-- refill 为真时（三麻拔北补花）先从牌山末端移一张进岭上，保持王牌山 14 张，
+-- 与真实补花等价（每拔一次北，活牌山少一张）。
+function M.TakeRinshanTile(room, state, p, refill)
+  if refill and #state.live > 0 then
+    table.insert(state.rinshan, table.remove(state.live, #state.live))
+  end
+  if #state.rinshan == 0 then return nil end
+  local id = table.remove(state.rinshan, 1)
+  room:moveCardTo(id, Card.PlayerHand, p, fk.ReasonJustMove, state.skill_name, nil, false, p)
+  state.last_drawn[p.id] = cardTypeOf(id)
+  state.new_draw_id[p.id] = id
+  state.rinshan_pending = true
+  return id
+end
+
 function M.OnKan(room, state, p, kanKind, kanTile, deferDora, kanFrom)
   local skill_name = state.skill_name
   state.kan_count = state.kan_count + 1
@@ -1980,13 +2040,7 @@ function M.OnKan(room, state, p, kanKind, kanTile, deferDora, kanFrom)
   -- 标记"开杠后的第一张舍牌"，供古役"杠上炮"判定使用（弃牌后清除）
   state.after_kan_pending[p.id] = true
   -- 摸岭上
-  if #state.rinshan > 0 then
-    local id = table.remove(state.rinshan, 1)
-    room:moveCardTo(id, Card.PlayerHand, p, fk.ReasonJustMove, skill_name, nil, false, p)
-    state.last_drawn[p.id] = cardTypeOf(id)
-    state.new_draw_id[p.id] = id
-    state.rinshan_pending = true
-  end
+  M.TakeRinshanTile(room, state, p)
   -- 杠语音（明杠 / 加杠 / 暗杠 统一使用 yyfy_mj_kan）
   p:broadcastSkillInvoke("yyfy_mj_kan")
   room:sendLog{ type = "#yyfy_mj_kan_log",
@@ -2114,8 +2168,8 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
       if canMeld and countType(handTypes(p), dType) >= 2 then
         table.insert(acts, "yyfy_mj_pon")
       end
-      -- 吃（仅下家）
-      if canMeld and p == nextP then
+      -- 吃（仅下家；三麻没有吃）
+      if canMeld and #state.players >= 4 and p == nextP then
         local combos = M.GetChiCombos(handTypes(p), dType)
         if #combos > 0 then
           table.insert(acts, "yyfy_mj_chi")
@@ -2499,6 +2553,111 @@ local function doTurnDraw(room, state, turn, fromRinshan)
   return nil
 end
 
+-- 三麻拔北：亮出北后，听北的他家可以荣和这张拔北牌（不视为抢杠）
+function M.CheckKitaRon(room, state, kitaPlayer)
+  local out = {}
+  for _, q in ipairs(seatOrderFrom(state, kitaPlayer)) do
+    if q ~= kitaPlayer then
+      local tiles13 = handTypes(q)
+      local waits = M.GetWaits(tiles13, state.melds[q.id])
+      if waits[30] then
+        local tiles = table.simpleClone(tiles13)
+        table.insert(tiles, 30)
+        if M.CanWin(tiles, state.melds[q.id]) and not M.Furiten(state, q, waits)
+          and M.CanSettle(state, q, { tsumo = false, victim = kitaPlayer, winTile = 30 }, 30) then
+          if q.id > 0 then
+            if room:askToSkillInvoke(q, { skill_name = "yyfy_mj_ron", prompt = "#yyfy_mj_ron_prompt" }) then
+              table.insert(out, q)
+              if RULES.atamahane then break end
+            end
+          else
+            -- AI 与舍牌荣和一致：有役即荣
+            table.insert(out, q)
+            if RULES.atamahane then break end
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- 执行一次拔北。返回 "win" / "ended" / "no_tile" / nil（继续）
+-- 拔北：把北亮出（他家可荣和），然后从岭上补一张；北不计入手牌、不计入副露。
+function M.DoKita(room, state, p)
+  local skill_name = state.skill_name
+  local northId = findHandIds(p, 30, 1)[1]
+  if not northId then return nil end
+
+  -- 先把上一张仍留在处理区的舍牌收进其牌河，避免拔北期间残留
+  if state.lastDiscard then
+    local prevId = state.lastDiscard.id
+    if prevId and room:getCardArea(prevId) == Card.Processing then
+      local owner = state.lastDiscard.player
+      if owner then
+        room:moveCardTo(prevId, Card.PlayerSpecial, owner, fk.ReasonJustMove, skill_name, "yyfy_mj_discard", true, owner)
+      end
+    end
+  end
+  -- 清除"新摸"标记
+  local northCard = Fk:getCardById(northId)
+  if northCard then room:setCardMark(northCard, NEW_DRAW_MARK, 0) end
+  if state.new_draw_id[p.id] == northId then state.new_draw_id[p.id] = nil end
+
+  -- 拔北视为鸣牌：破坏一发，并使后续的地和 / 九种九牌 / 两立直无法出现；
+  -- 但不属于副露：北不进入副露区，门前清、断幺九、清一色等均不受影响。
+  for pid in pairs(state.ippatsu) do state.ippatsu[pid] = nil end
+  state.no_meld = false
+
+  -- 亮北：先放入处理区，供他家荣和
+  room:moveCardTo(northId, Card.Processing, nil, fk.ReasonJustMove, skill_name, nil, true, p)
+  state.lastDiscard = { id = northId, type = 30, player = p }
+  state.last_discard_riichi = false
+  state.last_discard_after_kan = false
+  p:broadcastSkillInvoke("yyfy_mj_kita")
+  room:sendLog{ type = "#yyfy_mj_kita_log", arg = p._splayer:getScreenName(), toast = true }
+  room:delay(400)
+
+  -- 他家可以荣和拔北牌（不视为抢杠，没有抢杠役）
+  local ronPlayers = M.CheckKitaRon(room, state, p)
+  if #ronPlayers > 0 then
+    local info = { tsumo = false, victim = p, winTile = 30 }
+    for i, q in ipairs(ronPlayers) do
+      if not M.SettleWin(room, state, q, info, { giveKyotaku = (i == 1) }) then return "ended" end
+    end
+    local dealerWon = false
+    for _, q in ipairs(ronPlayers) do
+      if q == state.dealer then dealerWon = true break end
+    end
+    state.lastWinner = dealerWon and state.dealer or ronPlayers[1]
+    return "win"
+  end
+
+  -- 无人荣和：北进入拔北牌堆（不计入手牌、不计入副露）
+  room:moveCardTo(northId, Card.PlayerSpecial, p, fk.ReasonJustMove, skill_name, "yyfy_mj_kita", true, p)
+  state.kita_count[p.id] = (state.kita_count[p.id] or 0) + 1
+  state.lastDiscard = nil
+  -- 从牌尾（岭上）补一张；这张牌自摸可成立岭上开花
+  if not M.TakeRinshanTile(room, state, p, true) then
+    return "no_tile"
+  end
+  return doTurnDraw(room, state, p, true)
+end
+
+-- 三麻：刚摸完牌（或杠后岭上摸牌、庄家起手）后，反复询问是否拔北。
+-- 返回 "win" / "ended" / "no_tile" / nil
+function M.TryKitaLoop(room, state, p)
+  if not isSanma(state) then return nil end
+  while true do
+    if not findHandIds(p, 30, 1)[1] then return nil end
+    if not room:askToSkillInvoke(p, { skill_name = "yyfy_mj_kita", prompt = "#yyfy_mj_kita_prompt" }) then
+      return nil
+    end
+    local r = M.DoKita(room, state, p)
+    if r == "win" or r == "ended" or r == "no_tile" then return r end
+  end
+end
+
 -- 打一整局，返回 "win" / "exhaustive" / nil（游戏已结束）
 function M.PlayRound(room, state)
   local players = state.players
@@ -2516,6 +2675,8 @@ function M.PlayRound(room, state)
   local turn = state.dealer
   room:setCurrent(turn)
   local needDraw = false -- 庄家起手 14 张，直接打牌
+  -- 三麻拔北要求"刚经历摸牌"：庄家起手 14 张视为已摸牌；碰/吃后不摸牌则不可拔北
+  local canKita = true
 
   while true do
     -- 摸牌（正常轮次）
@@ -2526,10 +2687,12 @@ function M.PlayRound(room, state)
       if r == "no_tile" then
         return M.DoExhaustive(room, state)
       end
+      canKita = true
     end
 
     -- 九种九牌：第一次打牌前，手中有九种以上幺九牌时可宣告流局
-    if RULES.nineTerminals and turn.id > 0 and not state.kyuushu_asked[turn.id]
+    -- 拔北等鸣牌发生后（no_meld 为假）不能再宣告
+    if RULES.nineTerminals and state.no_meld and turn.id > 0 and not state.kyuushu_asked[turn.id]
         and #(state.discards[turn.id] or {}) == 0 and #state.melds[turn.id] == 0 then
       state.kyuushu_asked[turn.id] = true
       if countKyuushu(handTypes(turn)) >= 9 then
@@ -2545,13 +2708,21 @@ function M.PlayRound(room, state)
       end
     end
 
-    -- 行动阶段（立直 / 暗杠 / 加杠）
+    -- 行动阶段（拔北 / 立直 / 暗杠 / 加杠）
     local actKan = false
     if turn.id > 0 and not state.riichi[turn.id] then
+      -- 三麻拔北：只有在刚摸牌后（含庄家起手 14 张、杠后岭上摸牌）才可拔北；
+      -- 碰牌后没有经历摸牌，因此不能立即拔北。拔北后补一张，仍可能再拔。
+      if canKita and isSanma(state) then
+        local kr = M.TryKitaLoop(room, state, turn)
+        if kr == "win" then return "win" end
+        if kr == "ended" then return nil end
+        if kr == "no_tile" then return M.DoExhaustive(room, state) end
+      end
       -- 立直：门前清、点数满足要求（击飞规则下需 ≥1000），且存在"弃一张后仍听牌"的牌
-      -- 尾巡限制：本巡弃牌后已无下一次摸牌机会（剩余牌山 < 4，无法再轮到自己摸牌）时，
+      -- 尾巡限制：本巡弃牌后已无下一次摸牌机会（剩余牌山 < 人数，无法再轮到自己摸牌）时，
       --         默认不允许立直（RULES.tailRiichi 置 true 可解除）
-      local tailTurn = #state.live < 4
+      local tailTurn = #state.live < #state.players
       state.riichi_discardables = nil
       local enoughPoints = (not RULES.tobi) or state.points[turn.id] >= 1000
       if #state.melds[turn.id] == 0 and enoughPoints
@@ -2667,6 +2838,13 @@ function M.PlayRound(room, state)
       local r = doTurnDraw(room, state, turn, true)
       if r == "win" then return "win" end
       if r == "ended" then return nil end
+      -- 三麻：杠后确实经历了摸牌（岭上），因此可以拔北
+      if isSanma(state) then
+        local kr = M.TryKitaLoop(room, state, turn)
+        if kr == "win" then return "win" end
+        if kr == "ended" then return nil end
+        if kr == "no_tile" then return M.DoExhaustive(room, state) end
+      end
       -- 第四次杠：岭上未自摸时仍需打一张，之后（无人荣和且无人副露）判定四杠散了
       if RULES.fourKanAbort and state.kan_count == 4 then
         state.kan_discard_pending = true
@@ -2838,10 +3016,13 @@ function M.PlayRound(room, state)
         turn = nextSeat(state, turn)
         room:setCurrent(turn)
         needDraw = true
+        canKita = false
       else
         turn = claim.player
         room:setCurrent(turn)
         needDraw = false
+        -- 三麻：碰后没有摸牌，不能立即拔北；杠后已摸岭上，可以拔北
+        canKita = (claim.kind == "kan")
         -- 大明杠：摸岭上并检查岭上开花 / 四杠散了
         if claim.kind == "kan" then
           -- 第五次杠：开杠通过后立即流局（不再摸岭上）
@@ -2880,7 +3061,8 @@ function M.PlayRound(room, state)
         end
       end
       -- 四风连打：第一巡无人副露、四家首次打出的均为同一张风牌 → 途中流局
-      if RULES.fourWindAbort and state.no_meld then
+      -- （三麻只有三家，不成立四风连打，故仅四麻判定）
+      if RULES.fourWindAbort and state.no_meld and #state.players >= 4 then
         local fd = state.first_discard_type
         local base = fd[state.players[1].id]
         local fourWind = base ~= nil and base >= 27 and base <= 30
@@ -2896,6 +3078,7 @@ function M.PlayRound(room, state)
       turn = nextSeat(state, turn)
       room:setCurrent(turn)
       needDraw = true
+      canKita = false
     end
   end
 end
@@ -3062,8 +3245,10 @@ function M.WinnersByPoints(state)
     if pa ~= pb then return pa > pb end
     return (state.wind_order[a.id] or 99) < (state.wind_order[b.id] or 99)
   end)
+  -- 三麻 3 人取前 1 位获胜，四麻 4 人取前 2 位
+  local winCount = math.max(1, math.floor(#state.players / 2))
   local ret = {}
-  for i = 1, math.min(2, #able) do table.insert(ret, able[i]) end
+  for i = 1, math.min(winCount, #able) do table.insert(ret, able[i]) end
   return ret
 end
 
@@ -3079,9 +3264,12 @@ end
 function M.BuildWalls(room, state)
   local all = table.simpleClone(room.draw_pile)
   room:shuffleTable(all)
-  state.live = table.slice(all, 1, 123)          -- 活牌 122 张（顶在前）
+  -- 王牌山固定 14 张（4 岭上 + 8 指示牌 + 2 备用），其余为活牌山：
+  -- 四麻 136 张 → 活牌 122；三麻 108 张 → 活牌 94
+  local total = #all
+  state.live = table.slice(all, 1, total - 13)
   local rest = {}
-  for i = 136, 123, -1 do table.insert(rest, all[i]) end -- 王牌山 14 张（岭上在前）
+  for i = total, total - 13, -1 do table.insert(rest, all[i]) end
   state.rinshan = table.slice(rest, 1, 5)        -- 岭上 4 张
   state.indicator = table.slice(rest, 5, 13)     -- 指示牌 8 张（前 4 表指示，后 4 里指示）
   if RULES.omoteDora then
@@ -3153,6 +3341,10 @@ function M.RestartRound(room, state)
     local pile = p:getPile("yyfy_mj_meld")
     if #pile > 0 then room:moveCardTo(pile, Card.DrawPile, nil, fk.ReasonJustMove, skill_name) end
     room:setPlayerPile(p, "yyfy_mj_meld", {})
+    -- 回收拔北牌堆（三麻：拔出的北不属于副露，单独存放）
+    local kpile = p:getPile("yyfy_mj_kita")
+    if #kpile > 0 then room:moveCardTo(kpile, Card.DrawPile, nil, fk.ReasonJustMove, skill_name) end
+    room:setPlayerPile(p, "yyfy_mj_kita", {})
     -- 回收"已打出"牌堆
     local dpile = p:getPile("yyfy_mj_discard")
     if #dpile > 0 then room:moveCardTo(dpile, Card.DrawPile, nil, fk.ReasonJustMove, skill_name) end
@@ -3171,6 +3363,7 @@ function M.RestartRound(room, state)
     state.discard_claimed[p.id] = nil
     state.kuikae_forbid[p.id] = nil
     state.no_kakan[p.id] = nil
+    state.kita_count[p.id] = 0
   end
   state.riichi_discardables = nil
   state.haitei_draw = false
@@ -3275,6 +3468,7 @@ function M.Init(room, players, skill_name)
     discard_claimed = {}, -- 各家弃牌是否被副露（流局满贯判定）
     kuikae_forbid = {}, -- 喰い替え：鸣牌后本巡各家不可打出的牌型集合
     no_kakan = {}, -- 碰后本巡禁止加杠的玩家集合（需等下一次自己行动才可加杠）
+    kita_count = {}, -- 三麻：各家已拔出的北的数量（每张 +1 番，不计入手牌与副露）
     haitei_draw = false, -- 本巡摸到的是否为海底牌（为真时禁止开杠）
     after_kan_pending = {}, -- 刚开杠、尚未打出舍牌的玩家（古役"杠上炮"判定）
     last_discard_riichi = false, -- 最近一张舍牌是否为立直宣言牌（古役"燕返"判定）
@@ -3285,14 +3479,17 @@ function M.Init(room, players, skill_name)
     nagashi_win = false, -- 本局是否为流局满贯（按和了处理连庄）
     fourth_kan_from = nil, -- 第四杠为大明杠时的放铳者 id（四杠子包牌责任）
   }
+  -- 起始点数：四麻 25000，三麻 35000（雀魂三麻规则）
+  local initPoints = startPointsOf(state)
   for i, p in ipairs(players) do
-    state.points[p.id] = 25000
+    state.points[p.id] = initPoints
     state.discards[p.id] = {}
     state.discard_ids[p.id] = {}
     state.melds[p.id] = {}
     state.first_draw[p.id] = true
     state.wind_order[p.id] = i
-    room:setPlayerMark(p, "@yyfy_mj_points", 25000)
+    state.kita_count[p.id] = 0
+    room:setPlayerMark(p, "@yyfy_mj_points", initPoints)
   end
   room:setTag("yyfy_mj_state", state)
   updateDealerMark(room, state)
@@ -3335,6 +3532,8 @@ function M.Run(room, players, skill_name)
     end
   end
   local guard = 0
+  -- 返し点：四麻 30000，三麻 40000（起始 35000）
+  local returnPts = returnPointsOf(state)
   while true do
     guard = guard + 1
     if guard > 100 then
@@ -3374,14 +3573,14 @@ function M.Run(room, players, skill_name)
     end
 
     -- 听牌终局（RULES.tenpaiEndgame）：南四通常流局且尾亲为一位时，
-    --   尾亲听牌 → 开西入且点数 < 30000 则连庄，其余终局；
+    --   尾亲听牌 → 开西入且点数 < 返し点则连庄，其余终局；
     --   尾亲没听 → 终局。
     local endgameByTenpai = false
     if roundBefore == 8 and result == "exhaustive" and state.round_draw
       and RULES.tenpaiEndgame and lastDealerIsTop then
       if state.dealer_tenpai then
-        if RULES.seiu and lastDealerPts < 30000 then
-          willRenchan = true -- 西入且未达 30000：尾亲继续连庄
+        if RULES.seiu and lastDealerPts < returnPts then
+          willRenchan = true -- 西入且未达返し点：尾亲继续连庄
         else
           endgameByTenpai = true
         end
@@ -3408,14 +3607,14 @@ function M.Run(room, players, skill_name)
 
     -- 终局判定：
     --   未开西入：南四过庄（round > 8）即结束；
-    --   开西入：南四过庄（round > 8）后若无人达到 30000 则续战西场，
-    --           此后每局结束（含连庄）有人达到 30000 即"无刷分"终局；
+    --   开西入：南四过庄（round > 8）后若无人达到返し点则续战西场，
+    --           此后每局结束（含连庄）有人达到返し点即"无刷分"终局；
     --           最多打到北四（round > 16）强制结束。
     --   和了终局（RULES.winEndgame）：南四庄家和牌连庄（round 仍为 8）时，
-    --           开启则尾亲为一位（点数 > 30000 且无人超过）必须终局；关闭则允许继续连庄。
+    --           开启则尾亲为一位（点数 > 返し点 且无人超过）必须终局；关闭则允许继续连庄。
     local reached = false
     for _, p in ipairs(state.players) do
-      if (state.points[p.id] or 0) >= 30000 then reached = true break end
+      if (state.points[p.id] or 0) >= returnPts then reached = true break end
     end
     local function finishGame()
       M.EndGameByPoints(room, state)
@@ -3423,9 +3622,9 @@ function M.Run(room, players, skill_name)
     end
     -- 听牌终局：南四尾亲流局且为一位时的终局判定
     if endgameByTenpai then finishGame() return end
-    -- 和了终局：南四尾亲和牌连庄且为一位（> 30000）时终局（流局满贯按和了处理）
+    -- 和了终局：南四尾亲和牌连庄且为一位（> 返し点）时终局（流局满贯按和了处理）
     if willRenchan and roundBefore == 8 and (result == "win" or state.nagashi_win)
-      and RULES.winEndgame and lastDealerPts > 30000 and lastDealerIsTop then
+      and RULES.winEndgame and lastDealerPts > returnPts and lastDealerIsTop then
       finishGame() return
     end
     -- round 进入 9 表示南四已过庄；西场/北场局终同样满足 round > 8
