@@ -10,7 +10,7 @@
 local desc_yyfy_mahjong = [[
   # 夜隐浮云·麻将
 
-  <font color='red' >基于雀魂（立直麻将）规则的三人 / 四人民间麻将。</font>
+  <font color='red' >基于雀魂（立直麻将）规则的二人 / 三人 / 四人民间麻将。</font>
 
   一. 用牌
 
@@ -39,6 +39,15 @@ local desc_yyfy_mahjong = [[
   - 手牌听北者可以荣和别家的拔北牌，但不视为抢杠。碰牌后不能立即拔北（未摸牌）；杠后摸了岭上牌则可以拔北。
   - 起始 35000 点，返し点 40000 点。
 
+  三·五. 二人麻将（经典模式）
+
+  - 两名玩家坐对家，南家 / 北家由两个人机充当（武将随机为男士兵 / 女士兵）；人机只摸起手牌，不参与摸牌、切牌与结算。
+  - 最初庄家由双方各掷两枚骰子决定（点数大者坐庄，平局重掷）；之后庄家胡牌或听牌可连庄，被闲家自摸、放铳、流局未听则过庄。
+  - 庄家自风为东，闲家自风为西；不能吃，副露只能碰 / 杠对家的舍牌。
+  - 半庄共 4 局（东场 2 局 + 南场 2 局），两人各坐两次庄。尾亲庄家胡牌 / 听牌时，未达 30000 点或落后对家则连庄，两项均达成则结算半庄；尾亲流局且庄家未听时检测西入，庄家放铳则结束半庄。
+  - 自摸损（可选）：开启时自摸只由对家支付四麻中的一份（如闲家自摸 8000，庄家付 4000）；关闭时对家需支付四麻自摸总额（如 8000），荣和金额不变。
+  - 对决模式暂未实现（选项保留，当前按经典模式运行）。
+
   四. 役与番（计分与雀魂一致）
 
   - 1番1000 / 2番2000 / 3番3900 / 4-5番8000 / 6-7番12000 / 8-10番16000 / 11-12番24000 / 13番32000。
@@ -49,6 +58,30 @@ local desc_yyfy_mahjong = [[
 
 local W = require "ui_emu.preferences"
 local RULES = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_rules"
+
+-- 按键：4 人用"游戏规则"三预设；3 人不可选（整项隐藏，回退雀魂规则）；
+-- 2 人用"经典模式 / 对决模式"（对决暂未实现，先按经典运行），并可开关"自摸损"。
+local function applyRoomRules(room)
+  local n = #room.players
+  if n == 2 then
+    RULES.applyPreset("yyfy_mj_rule_jousou")
+    RULES.twoPlayerMode = true
+    -- 对决模式暂未实现：选项保留，实际仍按经典模式规则运行
+    RULES.duelMode = room:getSettings("yyfy_mj_rule_preset_2p") == "yyfy_mj_rule_duel"
+    local wear = room:getSettings("yyfy_mj_self_wear")
+    RULES.selfWear = (wear == nil) and true or (wear and true or false)
+  elseif n == 3 then
+    RULES.applyPreset("yyfy_mj_rule_jousou")
+    RULES.twoPlayerMode = false
+    RULES.duelMode = false
+    RULES.selfWear = true
+  else
+    applyRoomRules(room)
+    RULES.twoPlayerMode = false
+    RULES.duelMode = false
+    RULES.selfWear = true
+  end
+end
 
 -- 麻将模式人机选将池：优先使用雀魂扩展（MahjongSoul_hs）中的武将。
 -- 仅当服务器安装并在本房间启用了该扩展包时才生效，否则回退到所有可用武将。
@@ -94,11 +127,12 @@ local yyfy_mahjong_getLogic = function()
   function yyfy_mahjong_logic:initialize(room)
     GameLogic.initialize(self, room)
     -- 应用创建房间时选择的"游戏规则"预设（未选择时回退到雀魂规则）
-    RULES.applyPreset(room:getSettings("yyfy_mj_rule_preset"))
+    applyRoomRules(room)
+    -- 二人 2 人（1 庄 + 1 闲，南家 / 北家人机在开局时另行加入）、
     -- 三麻 3 人（1 庄 + 2 闲）、四麻 4 人（1 庄 + 3 闲）
     self.role_table = {
       nil,
-      nil,
+      { "lord", "rebel" },
       { "lord", "rebel", "rebel" },
       { "lord", "rebel", "rebel", "rebel" },
     }
@@ -158,12 +192,12 @@ end
 
 local yyfy_mahjong_mode = fk.CreateGameMode {
   name = "yyfy_mahjong",
-  -- 三人麻将 / 四人麻将（升序：加号增加人数、减号减少人数）
-  playerNums = { 3, 4 },
+  -- 二人 / 三人 / 四人麻将（升序：加号增加人数、减号减少人数）
+  playerNums = { 2, 3, 4 },
   logic = yyfy_mahjong_getLogic,
   rule = "#yyfy_mahjong_rule&",
   is_counted = function(self, room)
-    return #room.players >= 3
+    return #room.players >= 2
   end,
   whitelist = function(self, pkg)
     if pkg.type ~= Package.CardPack then return true end
@@ -186,7 +220,7 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
     -- 赤宝牌数量（RULES.redFives）：0 = 无赤；1 = 三赤（各花色 1 张）；2 = 四赤（筒子 2 张）
     -- 三麻：去掉 2~8 万（共 28 张），牌堆共 108 张；红五只保留 0p / 0s。
     -- 开局时再次按房间设置应用预设，确保与玩家最终选择一致
-    RULES.applyPreset(room:getSettings("yyfy_mj_rule_preset"))
+    applyRoomRules(room)
     local sanma = #room.players == 3
     for _, s in ipairs{ "m", "p", "s" } do
       for i = 1, 9 do
@@ -218,10 +252,38 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
     return draw, void
   end,
   ui_settings = {
+    -- 4 人：三套预设（3 人时整项隐藏）
     W.ComboRow {
       _settingsKey = "yyfy_mj_rule_preset",
       title = "yyfy_mj_rule_preset",
       model = { "yyfy_mj_rule_jousou", "yyfy_mj_rule_ml", "yyfy_mj_rule_a1" },
+      visible = function(settings) return settings.playerNum == 4 end,
+    },
+    -- 2 人：经典模式 / 对决模式（对决暂未实现，先按经典运行）
+    W.ComboRow {
+      _settingsKey = "yyfy_mj_rule_preset_2p",
+      title = "yyfy_mj_rule_preset",
+      model = { "yyfy_mj_rule_classic", "yyfy_mj_rule_duel" },
+      value = function(settings)
+        local saved = settings._mode and settings._mode["yyfy_mj_rule_preset_2p"]
+        return (saved == "yyfy_mj_rule_duel") and "yyfy_mj_rule_duel" or "yyfy_mj_rule_classic"
+      end,
+      visible = function(settings) return settings.playerNum == 2 end,
+    },
+    -- 2 人经典模式：自摸损（对决模式下隐藏）
+    W.SwitchRow {
+      _settingsKey = "yyfy_mj_self_wear",
+      title = "yyfy_mj_self_wear",
+      value = function(settings)
+        local saved = settings._mode and settings._mode["yyfy_mj_self_wear"]
+        if saved == nil then return true end
+        return saved and true or false
+      end,
+      visible = function(settings)
+        if settings.playerNum ~= 2 then return false end
+        local mode = settings._mode and settings._mode["yyfy_mj_rule_preset_2p"]
+        return mode ~= "yyfy_mj_rule_duel"
+      end,
     },
   },
 }
@@ -233,7 +295,7 @@ Fk:addMiniGame {
 }
 
 Fk:loadTranslationTable {
-  ["yyfy_mahjong"] = "麻将（三/四人）",
+  ["yyfy_mahjong"] = "麻将（二/三/四人）",
   [":yyfy_mahjong"] = desc_yyfy_mahjong,
   ["yyfy_mahjong_surrender"] = "麻将模式下不可投降",
   ["yyfy_mahjong_tiles"] = "夜隐浮云·麻将牌",
@@ -242,6 +304,11 @@ Fk:loadTranslationTable {
   ["yyfy_mj_rule_jousou"] = "雀魂规则",
   ["yyfy_mj_rule_ml"] = "ML规则",
   ["yyfy_mj_rule_a1"] = "A-1规则",
+  ["yyfy_mj_rule_classic"] = "经典模式",
+  ["yyfy_mj_rule_duel"] = "对决模式",
+  ["yyfy_mj_self_wear"] = "自摸损",
+  [":yyfy_mj_self_wear"] = "二人经典模式专用：开启时自摸只由对家支付四麻中的一份（如闲家自摸 8000，庄家只付 4000）；关闭时对家需支付四麻自摸总额（如 8000），荣和金额不变。",
+  ["#yyfy_mj_dice"] = "掷骰定庄：%arg 坐庄",
 
   ["yyfy_mj_pon"] = "碰",
   ["yyfy_mj_kan"] = "杠",

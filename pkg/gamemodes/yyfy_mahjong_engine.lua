@@ -31,6 +31,20 @@ local function isSanma(state)
   return #state.players == 3
 end
 
+-- 二人局中由人机充当的南家 / 北家：只摸起手牌，不参与任何行动与结算
+local function isDummy(state, p)
+  return state.is_dummy ~= nil and p ~= nil and state.is_dummy[p.id] == true
+end
+
+-- 参与对局的真实玩家（排除二人局的南家 / 北家人机）
+local function activePlayers(state)
+  local ret = {}
+  for _, p in ipairs(state.players) do
+    if not isDummy(state, p) then table.insert(ret, p) end
+  end
+  return ret
+end
+
 local function startPointsOf(state)
   return isSanma(state) and (RULES.sanmaStartScore or 35000) or (RULES.startScore or 25000)
 end
@@ -207,6 +221,24 @@ local function nextSeat(state, from)
     if p == from then return players[i == n and 1 or i + 1] end
   end
   return players[1]
+end
+
+-- from 的下一个"真实玩家"（二人局跳过南家 / 北家人机）
+local function nextActiveSeat(state, from)
+  local players = state.players
+  local n = #players
+  local idx
+  for i, p in ipairs(players) do
+    if p == from then idx = i break end
+  end
+  if not idx then return players[1] end
+  for k = 1, n do
+    local j = idx + k
+    if j > n then j = j - n end
+    local p = players[j]
+    if not isDummy(state, p) then return p end
+  end
+  return from
 end
 
 -- 玩家手牌中同类型的 n 张牌的 id
@@ -830,7 +862,9 @@ end
 
 --- 刷新全体玩家的常驻状态
 function M.UpdateAllStatus(room, state)
-  for _, p in ipairs(state.players) do M.UpdateStatus(room, state, p) end
+  for _, p in ipairs(state.players) do
+    if not isDummy(state, p) then M.UpdateStatus(room, state, p) end
+  end
 end
 
 -- 吃牌组合：返回所有包含弃牌 d 的顺子组合
@@ -1003,9 +1037,11 @@ local function basePoints(han, fu)
   return b
 end
 
--- 场风：第 1-4 局东场(27)、5-8 局南场(28)、9-12 局西场(29)、13-16 局北场(30)
-local function roundWindOf(round)
-  local field = math.floor((round - 1) / 4)
+-- 场风：四麻 / 三麻第 1-4 局东场(27)、5-8 局南场(28)、9-12 局西场(29)、13-16 局北场(30)；
+-- 二人经典每 2 局一场（两人各坐一次庄），第 1-2 局东场、3-4 局南场、5-6 局西场、7-8 局北场。
+local function roundWindOf(round, playerCount)
+  local per = (playerCount == 2) and 2 or 4
+  local field = math.floor((round - 1) / per)
   return 27 + math.min(field, 3)
 end
 
@@ -1125,7 +1161,7 @@ local function computeFu(state, p, info, form, waitType, winGroup)
     if m.type ~= "kan_closed" then closedHand = false break end
   end
   local fu = 20
-  local roundWind = roundWindOf(state.round)
+  local roundWind = roundWindOf(state.round, state.player_count)
   local dealerIdx, selfIdx = 1, 1
   for i, q in ipairs(state.players) do
     if q == state.dealer then dealerIdx = i end
@@ -1230,7 +1266,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   end
 
   -- 场风 / 自风（平和雀头判定与役牌判定都需用到）
-  local roundWind = roundWindOf(state.round) -- 东场 / 南场 / 西场 / 北场
+  local roundWind = roundWindOf(state.round, state.player_count) -- 东场 / 南场 / 西场 / 北场
   local dealerIdx = 1
   for i, q in ipairs(state.players) do
     if q == state.dealer then dealerIdx = i break end
@@ -1735,7 +1771,7 @@ function M.Transfer(room, state, payments)
     room:setPlayerMark(p, "@yyfy_mj_points", state.points[p.id])
   end
   for _, p in ipairs(state.players) do
-    if RULES.tobi and (state.points[p.id] or 0) < 0 then
+    if not isDummy(state, p) and RULES.tobi and (state.points[p.id] or 0) < 0 then
       room:sendLog{ type = "#yyfy_mj_fly", arg = p._splayer:getScreenName(), toast = true }
       room:delay(2000)
       -- 击飞终局：被击飞者（点数为负）一律判负；其余按点数取前两位获胜
@@ -1937,14 +1973,26 @@ function M.SettleWin(room, state, winner, info, opts)
   local paoPlayer, paoWeight = findPao(state, winner, info, ev)
   local paoBase = paoPlayer and (8000 * (paoWeight or 1)) or 0
   local restBase = math.max(0, base - paoBase)
+  -- 本场加算的实付总额：默认按四麻（每人 100，共 300）；二人自摸时按自摸损开关调整
+  local honbaBonusUsed = honbaBonus
   if info.tsumo then
     local y = ceil100(restBase * 2)
     local x = ceil100(restBase)
+    local twoP = (state.player_count == 2)
+    if twoP then honbaBonusUsed = RULES.selfWear and (honba * 100) or (honba * 300) end
     for _, p in ipairs(state.players) do
-      if p ~= winner then
-        -- 庄家自摸：每人付庄付（y）；子家自摸：庄付 y、其他子付 x
-        local pay = (winner == state.dealer) and y or ((p == state.dealer) and y or x)
-        payments[p.id] = -(pay + honba * 100)
+      if p ~= winner and not isDummy(state, p) then
+        local pay, hb
+        if twoP and not RULES.selfWear then
+          -- 自摸损关闭：对家支付四麻中自摸的总额
+          pay = (winner == state.dealer) and (y * 3) or (y + x * 2)
+          hb = honba * 300
+        else
+          -- 自摸损开启（或四麻）：庄家自摸每人付 y；子家自摸庄付 y、其他子付 x
+          pay = (winner == state.dealer) and y or ((p == state.dealer) and y or x)
+          hb = honba * 100
+        end
+        payments[p.id] = -(pay + hb)
         baseScore = baseScore + pay
       end
     end
@@ -1974,7 +2022,7 @@ function M.SettleWin(room, state, winner, info, opts)
     end
   end
   -- 赢家收取：基础分 + 本场加算 + 场供
-  local bonusScore = honbaBonus + kyotakuBonus
+  local bonusScore = honbaBonusUsed + kyotakuBonus
   local totalScore = baseScore + bonusScore
   payments[winner.id] = (payments[winner.id] or 0) + totalScore
   if giveKyotaku then state.kyotaku = 0 end
@@ -2081,7 +2129,7 @@ end
 function M.CheckChankan(room, state, kanPlayer, t)
   local out = {}
   for _, q in ipairs(seatOrderFrom(state, kanPlayer)) do
-    if q ~= kanPlayer then
+    if q ~= kanPlayer and not isDummy(state, q) then
       local tiles13 = handTypes(q)
       local waits = M.GetWaits(tiles13, state.melds[q.id])
       local tiles = table.simpleClone(tiles13)
@@ -2104,7 +2152,7 @@ end
 function M.CheckKokushiAnkan(room, state, kanPlayer, t)
   local out = {}
   for _, q in ipairs(seatOrderFrom(state, kanPlayer)) do
-    if q ~= kanPlayer then
+    if q ~= kanPlayer and not isDummy(state, q) then
       local tiles13 = handTypes(q)
       local waits = M.GetWaits(tiles13, state.melds[q.id])
       local tiles = table.simpleClone(tiles13)
@@ -2141,7 +2189,7 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
   local aiChoice = {} -- p.id -> AI 自动选择
   local anyAction = false
   for _, p in ipairs(order) do
-    if p ~= discardingPlayer then
+    if p ~= discardingPlayer and not isDummy(state, p) then
       local acts = {}
       local canMeld = not state.riichi[p.id] -- 立直后不可吃碰杠（仍可荣）
       -- 荣（须能胡、非振听、且达到番缚；弃牌并入手牌后才有 14 张）
@@ -2168,8 +2216,8 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
       if canMeld and countType(handTypes(p), dType) >= 2 then
         table.insert(acts, "yyfy_mj_pon")
       end
-      -- 吃（仅下家；三麻没有吃）
-      if canMeld and #state.players >= 4 and p == nextP then
+      -- 吃（仅下家；三麻与二人没有吃）
+      if canMeld and (state.player_count or #state.players) >= 4 and p == nextP then
         local combos = M.GetChiCombos(handTypes(p), dType)
         if #combos > 0 then
           table.insert(acts, "yyfy_mj_chi")
@@ -2672,6 +2720,10 @@ function M.PlayRound(room, state)
     return nil
   end
 
+  local activeN = 0
+  for _, p in ipairs(state.players) do
+    if not isDummy(state, p) then activeN = activeN + 1 end
+  end
   local turn = state.dealer
   room:setCurrent(turn)
   local needDraw = false -- 庄家起手 14 张，直接打牌
@@ -2722,7 +2774,7 @@ function M.PlayRound(room, state)
       -- 立直：门前清、点数满足要求（击飞规则下需 ≥1000），且存在"弃一张后仍听牌"的牌
       -- 尾巡限制：本巡弃牌后已无下一次摸牌机会（剩余牌山 < 人数，无法再轮到自己摸牌）时，
       --         默认不允许立直（RULES.tailRiichi 置 true 可解除）
-      local tailTurn = #state.live < #state.players
+      local tailTurn = #state.live < activeN
       state.riichi_discardables = nil
       local enoughPoints = (not RULES.tobi) or state.points[turn.id] >= 1000
       if #state.melds[turn.id] == 0 and enoughPoints
@@ -3013,7 +3065,7 @@ function M.PlayRound(room, state)
       local meld = M.ApplyClaim(room, state, turn, claim, dType)
       if meld == nil then
         -- 玩家点"跳过"取消了副露：按无人副露处理
-        turn = nextSeat(state, turn)
+        turn = nextActiveSeat(state, turn)
         room:setCurrent(turn)
         needDraw = true
         canKita = false
@@ -3062,7 +3114,7 @@ function M.PlayRound(room, state)
       end
       -- 四风连打：第一巡无人副露、四家首次打出的均为同一张风牌 → 途中流局
       -- （三麻只有三家，不成立四风连打，故仅四麻判定）
-      if RULES.fourWindAbort and state.no_meld and #state.players >= 4 then
+      if RULES.fourWindAbort and state.no_meld and (state.player_count or #state.players) >= 4 then
         local fd = state.first_discard_type
         local base = fd[state.players[1].id]
         local fourWind = base ~= nil and base >= 27 and base <= 30
@@ -3075,7 +3127,7 @@ function M.PlayRound(room, state)
           return M.DoAbortiveDraw(room, state, "#yyfy_mj_four_wind")
         end
       end
-      turn = nextSeat(state, turn)
+      turn = nextActiveSeat(state, turn)
       room:setCurrent(turn)
       needDraw = true
       canKita = false
@@ -3088,7 +3140,7 @@ function M.GetNagashiPlayers(state)
   local ret = {}
   for _, p in ipairs(state.players) do
     local discards = state.discards[p.id] or {}
-    if #discards > 0 and not state.discard_claimed[p.id] then
+    if not isDummy(state, p) and #discards > 0 and not state.discard_claimed[p.id] then
       local ok = true
       for _, t in ipairs(discards) do
         if not isYaochu(t) then ok = false break end
@@ -3114,8 +3166,8 @@ function M.SettleNagashi(room, state, winners)
   for _, w in ipairs(winners) do
     local isDealer = (w == state.dealer)
     for _, q in ipairs(state.players) do
-      -- 多人和了流满时彼此不付钱，只由未流满者支付
-      if q ~= w and not table.contains(winners, q) then
+      -- 多人和了流满时彼此不付钱，只由未流满者支付；人机不参与结算
+      if q ~= w and not table.contains(winners, q) and not isDummy(state, q) then
         local pay = isDealer and 4000 or ((q == state.dealer) and 4000 or 2000)
         payments[q.id] = (payments[q.id] or 0) - (pay + honba * 100)
         payments[w.id] = (payments[w.id] or 0) + (pay + honba * 100)
@@ -3193,13 +3245,13 @@ end
 function M.SettleExhaustive(room, state)
   local payments = {}
   local tenpaiList = {}
-  for _, p in ipairs(state.players) do
+  for _, p in ipairs(activePlayers(state)) do
     local waits = M.GetWaits(handTypes(p), state.melds[p.id])
     if next(waits) then table.insert(tenpaiList, p) end
   end
   if #tenpaiList == 1 then
     local t = tenpaiList[1]
-    for _, p in ipairs(state.players) do
+    for _, p in ipairs(activePlayers(state)) do
       if p ~= t then
         payments[p.id] = (payments[p.id] or 0) - 1000
         payments[t.id] = (payments[t.id] or 0) + 1000
@@ -3207,7 +3259,7 @@ function M.SettleExhaustive(room, state)
     end
   elseif #tenpaiList == 2 then
     -- 两个没听者各付 1500，平分给两个听牌者（净额各 -1500 / +1500）
-    for _, p in ipairs(state.players) do
+    for _, p in ipairs(activePlayers(state)) do
       if not table.contains(tenpaiList, p) then
         for _, t in ipairs(tenpaiList) do
           payments[p.id] = (payments[p.id] or 0) - 750
@@ -3216,7 +3268,7 @@ function M.SettleExhaustive(room, state)
       end
     end
   elseif #tenpaiList == 3 then
-    for _, p in ipairs(state.players) do
+    for _, p in ipairs(activePlayers(state)) do
       if not table.contains(tenpaiList, p) then
         for _, t in ipairs(tenpaiList) do
           payments[p.id] = (payments[p.id] or 0) - 1000
@@ -3236,7 +3288,8 @@ end
 -- 特别地，被击飞者（点数 ≤ 0）一律判负，且不参与胜利评定（此条优先于前两位规则）。
 function M.WinnersByPoints(state)
   local able = {}
-  for _, p in ipairs(state.players) do
+  local actives = activePlayers(state)
+  for _, p in ipairs(actives) do
     if (state.points[p.id] or 0) > 0 then table.insert(able, p) end
   end
   -- 点数降序；同分按东一局初始位次（東＞南＞西＞北）
@@ -3245,8 +3298,8 @@ function M.WinnersByPoints(state)
     if pa ~= pb then return pa > pb end
     return (state.wind_order[a.id] or 99) < (state.wind_order[b.id] or 99)
   end)
-  -- 三麻 3 人取前 1 位获胜，四麻 4 人取前 2 位
-  local winCount = math.max(1, math.floor(#state.players / 2))
+  -- 二人 2 人取前 1 位获胜，三麻 3 人取前 1 位，四麻 4 人取前 2 位
+  local winCount = math.max(1, math.floor(#actives / 2))
   local ret = {}
   for i = 1, math.min(winCount, #able) do table.insert(ret, able[i]) end
   return ret
@@ -3277,8 +3330,10 @@ function M.BuildWalls(room, state)
   end
   local windNames = { "东", "南", "西", "北" }
   local numNames = { "一", "二", "三", "四" }
-  local wi = math.min(math.floor((state.round - 1) / 4), 3)
-  local ni = (state.round - 1) % 4
+  -- 二人经典每 2 局一场（两人各坐一次庄）：东一、东二、南一、南二、西一、西二、北一、北二
+  local perField = (state.player_count == 2) and 2 or 4
+  local wi = math.min(math.floor((state.round - 1) / perField), 3)
+  local ni = (state.round - 1) % perField
   room:setBanner("@yyfy_mj_round", windNames[wi + 1] .. numNames[ni + 1] .. "局 " .. (state.renchan_count or 0) .. "本场")
   room:sendLog{ type = "#yyfy_mj_dora_log", arg = Fk:translate(TYPE_TO_NAME[nextDora(cardTypeOf(state.indicator[1]))]), toast = true }
 end
@@ -3401,12 +3456,31 @@ function M.RestartRound(room, state)
   -- 闲家虽尚未轮到，也先排序以便规划
   for _, p in ipairs(state.players) do
     sortHandByMahjong(room, p)
-    -- 显式把已排序的服务端手牌顺序推送给客户端，避免客户端因处理时序问题仍显示为配牌顺序
-    room:doBroadcastNotify("SetPlayerHandCards", { p.id, p:getCardIds("h") })
+    if not isDummy(state, p) then
+      -- 显式把已排序的服务端手牌顺序推送给客户端，避免客户端因处理时序问题仍显示为配牌顺序
+      room:doBroadcastNotify("SetPlayerHandCards", { p.id, p:getCardIds("h") })
+    end
   end
   refreshAllDoraMarks(room, state)
   M.UpdateAllStatus(room, state)
   return true
+end
+
+-- 二人经典：添加南家 / 北家人机（只摸起手牌、永不行动），武将在男士兵 / 女士兵间随机
+local function addDummyPlayer(room, nextPlayer)
+  local npc = room:addNpc(nextPlayer, { skip_preparation = true })
+  local general = "blank_shibing"
+  if Fk.generals["blank_nvshibing"] and math.random(2) == 1 then
+    general = "blank_nvshibing"
+  end
+  npc.general = general
+  npc.deputyGeneral = ""
+  room:broadcastProperty(npc, "general")
+  room:broadcastProperty(npc, "deputyGeneral")
+  room:setPlayerProperty(npc, "role", "rebel")
+  room:setPlayerProperty(npc, "role_shown", false)
+  room:broadcastProperty(npc, "role")
+  return npc
 end
 
 -- 初始化整局（首局）：清场 + 检查牌堆 + 初始化状态 + 建山发牌
@@ -3423,15 +3497,48 @@ function M.Init(room, players, skill_name)
     return nil
   end
 
-  -- 随机东起：庄家为主公（lord），其余为反贼
+  -- 真实玩家人数（尚未加入二人局的南家 / 北家人机）
+  local realCount = #players
+
+  -- 决定庄家：二人局由双方各掷两枚骰子（点数大者坐庄，平局重掷）；
+  -- 其余模式沿用框架随机分配的主公。
   local dealer = players[1]
+  if realCount == 2 then
+    local function roll() return math.random(1, 6) + math.random(1, 6) end
+    local r1, r2 = roll(), roll()
+    while r1 == r2 do r1, r2 = roll(), roll() end
+    dealer = (r1 > r2) and players[1] or players[2]
+    room:sendLog{ type = "#yyfy_mj_dice", arg = dealer._splayer:getScreenName(), toast = true }
+  else
+    for _, p in ipairs(players) do
+      if p.role == "lord" then dealer = p break end
+    end
+  end
+  -- 庄家为主公（lord），其余为反贼
   for _, p in ipairs(players) do
-    if p.role == "lord" then dealer = p break end
+    p.role = (p == dealer) and "lord" or "rebel"
+    room:setPlayerProperty(p, "role_shown", true)
+    room:broadcastProperty(p, "role")
+  end
+
+  -- 二人局：在庄家与闲家之间插入南家，在庄家上家插入北家，形成
+  -- 庄(东) → 南(人机) → 闲(西) → 北(人机) 的四座环形座位。
+  local allPlayers = players
+  local is_dummy = {}
+  if realCount == 2 then
+    local other = (players[1] == dealer) and players[2] or players[1]
+    local south = addDummyPlayer(room, other)
+    local north = addDummyPlayer(room, dealer)
+    is_dummy[south.id] = true
+    is_dummy[north.id] = true
+    allPlayers = room.players
   end
 
   local state = {
     room = room,
-    players = players,
+    players = allPlayers,
+    player_count = realCount,
+    is_dummy = is_dummy,
     skill_name = skill_name,
     dealer = dealer,
     round = 1,
@@ -3479,17 +3586,24 @@ function M.Init(room, players, skill_name)
     nagashi_win = false, -- 本局是否为流局满贯（按和了处理连庄）
     fourth_kan_from = nil, -- 第四杠为大明杠时的放铳者 id（四杠子包牌责任）
   }
-  -- 起始点数：四麻 25000，三麻 35000（雀魂三麻规则）
+  -- 起始点数：四麻 / 二人 25000，三麻 35000（雀魂三麻规则）；人机不计点数
   local initPoints = startPointsOf(state)
-  for i, p in ipairs(players) do
-    state.points[p.id] = initPoints
+  for i, p in ipairs(allPlayers) do
     state.discards[p.id] = {}
     state.discard_ids[p.id] = {}
     state.melds[p.id] = {}
     state.first_draw[p.id] = true
-    state.wind_order[p.id] = i
     state.kita_count[p.id] = 0
-    room:setPlayerMark(p, "@yyfy_mj_points", initPoints)
+    if is_dummy[p.id] then
+      state.points[p.id] = 0
+      state.wind_order[p.id] = 99
+      room:setPlayerMark(p, "@yyfy_mj_points", 0)
+    else
+      state.points[p.id] = initPoints
+      -- 二人局：庄家为东(1)、闲家为西(2)，用于同分排名
+      state.wind_order[p.id] = (realCount == 2) and ((p == dealer) and 1 or 2) or i
+      room:setPlayerMark(p, "@yyfy_mj_points", initPoints)
+    end
   end
   room:setTag("yyfy_mj_state", state)
   updateDealerMark(room, state)
@@ -3497,11 +3611,13 @@ function M.Init(room, players, skill_name)
   M.BuildWalls(room, state)
   M.DealInitial(room, state)
   -- 配牌后立即按麻将序整理全体玩家手牌（一次性批量塞回，日志简洁）：
-  -- 闲家虽尚未轮到，也先排序以便规划
-  for _, p in ipairs(players) do
+  -- 闲家虽尚未轮到，也先排序以便规划（人机只排序，不广播手牌）
+  for _, p in ipairs(allPlayers) do
     sortHandByMahjong(room, p)
-    -- 显式把已排序的服务端手牌顺序推送给客户端，避免客户端因处理时序问题仍显示为配牌顺序
-    room:doBroadcastNotify("SetPlayerHandCards", { p.id, p:getCardIds("h") })
+    if not is_dummy[p.id] then
+      -- 显式把已排序的服务端手牌顺序推送给客户端，避免客户端因处理时序问题仍显示为配牌顺序
+      room:doBroadcastNotify("SetPlayerHandCards", { p.id, p:getCardIds("h") })
+    end
   end
   refreshAllDoraMarks(room, state)
   M.UpdateAllStatus(room, state)
@@ -3513,21 +3629,24 @@ end
 --------------------------------------------------------------------------
 
 function M.Run(room, players, skill_name)
+  -- 只对真实玩家生效（二人局的南家 / 北家人机是后续加入的，不在 players 中）
+  local realPlayers = {}
+  for i, p in ipairs(players) do realPlayers[i] = p end
   -- 麻将模式全程禁止玩家主动调整手牌顺序（只能依靠出牌前自动排序）
   -- 必须在发牌之前执行：banSortingHandcards 会把"客户端手牌顺序"同步为服务端顺序，
   -- 若放在发牌+排序之后，会把刚排好的服务端顺序覆盖回配牌顺序，导致闲家开局不按麻将序排列
-  for _, p in ipairs(players) do
+  for _, p in ipairs(realPlayers) do
     room:banSortingHandcards(p, "-_yyfy_mj")
   end
-  local state = M.Init(room, players, skill_name)
+  local state = M.Init(room, realPlayers, skill_name)
   if not state then
-    for _, p in ipairs(players) do
+    for _, p in ipairs(realPlayers) do
       room:unbanSortingHandcards(p, "-_yyfy_mj")
     end
     return
   end
   local function unbanSortingAll()
-    for _, p in ipairs(players) do
+    for _, p in ipairs(realPlayers) do
       room:unbanSortingHandcards(p, "-_yyfy_mj")
     end
   end
@@ -3565,7 +3684,7 @@ function M.Run(room, players, skill_name)
     local lastDealer = state.dealer
     local lastDealerPts = state.points[lastDealer.id] or 0
     local lastDealerIsTop = true
-    for _, p in ipairs(state.players) do
+    for _, p in ipairs(activePlayers(state)) do
       if p ~= lastDealer and (state.points[p.id] or 0) > lastDealerPts then
         lastDealerIsTop = false
         break
@@ -3595,7 +3714,7 @@ function M.Run(room, players, skill_name)
     else
       state.renchan_count = 0
       local oldDealer = state.dealer
-      state.dealer = nextSeat(state, state.dealer)
+      state.dealer = nextActiveSeat(state, state.dealer)
       state.round = state.round + 1
       room:sendLog{ type = "#yyfy_mj_dealer_change", arg = oldDealer._splayer:getScreenName(), arg2 = state.dealer._splayer:getScreenName(), toast = true }
     end
@@ -3613,29 +3732,65 @@ function M.Run(room, players, skill_name)
     --   和了终局（RULES.winEndgame）：南四庄家和牌连庄（round 仍为 8）时，
     --           开启则尾亲为一位（点数 > 返し点 且无人超过）必须终局；关闭则允许继续连庄。
     local reached = false
-    for _, p in ipairs(state.players) do
+    for _, p in ipairs(activePlayers(state)) do
       if (state.points[p.id] or 0) >= returnPts then reached = true break end
     end
     local function finishGame()
       M.EndGameByPoints(room, state)
       unbanSortingAll()
     end
-    -- 听牌终局：南四尾亲流局且为一位时的终局判定
-    if endgameByTenpai then finishGame() return end
-    -- 和了终局：南四尾亲和牌连庄且为一位（> 返し点）时终局（流局满贯按和了处理）
-    if willRenchan and roundBefore == 8 and (result == "win" or state.nagashi_win)
-      and RULES.winEndgame and lastDealerPts > returnPts and lastDealerIsTop then
-      finishGame() return
-    end
-    -- round 进入 9 表示南四已过庄；西场/北场局终同样满足 round > 8
-    if state.round > 8 and ((not RULES.seiu) or reached) then
-      finishGame()
-      return
-    end
-    local finalRound = RULES.seiu and 16 or 8
-    if state.round > finalRound then
-      finishGame()
-      return
+    if state.player_count == 2 then
+      -- 二人经典：半庄 = 4 局（两人各坐两次庄，东场 2 局 + 南场 2 局）
+      local oppPts = 0
+      for _, p in ipairs(activePlayers(state)) do
+        if p ~= lastDealer then oppPts = state.points[p.id] or 0 end
+      end
+      if roundBefore < 4 then
+        -- 前 3 局：按普通连庄 / 过庄继续
+      elseif roundBefore == 4 then
+        if willRenchan then
+          -- 尾亲庄家胡牌 / 听牌：达到 30000 且不落后对家则结算半庄，否则连庄
+          if lastDealerPts >= 30000 and lastDealerPts >= oppPts then
+            finishGame()
+            return
+          end
+        else
+          -- 庄家过庄：仅"流局庄家未听 + 开西入且无人达返し点"时续战西场，其余结束
+          local continueSeiu = false
+          if result == "exhaustive" and state.round_draw and not state.dealer_tenpai
+            and RULES.seiu and not reached then
+            continueSeiu = true
+          end
+          if not continueSeiu then
+            finishGame()
+            return
+          end
+        end
+      else
+        -- 西入后的第 5~8 局：有人达返し点即终局，最多打到第 8 局
+        if roundBefore >= 8 or reached then
+          finishGame()
+          return
+        end
+      end
+    else
+      -- 听牌终局：南四尾亲流局且为一位时的终局判定
+      if endgameByTenpai then finishGame() return end
+      -- 和了终局：南四尾亲和牌连庄且为一位（> 返し点）时终局（流局满贯按和了处理）
+      if willRenchan and roundBefore == 8 and (result == "win" or state.nagashi_win)
+        and RULES.winEndgame and lastDealerPts > returnPts and lastDealerIsTop then
+        finishGame() return
+      end
+      -- round 进入 9 表示南四已过庄；西场/北场局终同样满足 round > 8
+      if state.round > 8 and ((not RULES.seiu) or reached) then
+        finishGame()
+        return
+      end
+      local finalRound = RULES.seiu and 16 or 8
+      if state.round > finalRound then
+        finishGame()
+        return
+      end
     end
     M.RestartRound(room, state)
   end
