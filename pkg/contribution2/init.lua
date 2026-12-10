@@ -322,4 +322,12 @@ Fk:loadTranslationTable {
   ["~yyfy_mou__wangkuang"] = "人心不古，世态炎凉。"
 }
 
+local sunhanhua = General:new(extension, "yyfy_mou__sunhanhua", "wu", 3, 3, General.Female)
+sunhanhua:addSkills { "yyfy_cailian", "yyfy_dangmo", "yyfy_jihui", "yyfy_xiajv" }
+Fk:loadTranslationTable {
+  ["yyfy_mou__sunhanhua"] = "谋孙寒华",
+  ["#yyfy_mou__sunhanhua"] = "",
+  ["designer:yyfy_mou__sunhanhua"] = "夜隐浮云"
+}
+
 return extension
