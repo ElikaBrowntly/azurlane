@@ -1,8 +1,6 @@
 local extension = Package:new("hidden-clouds_skin", Package.SkinPack)
 extension.extensionName = "hidden-clouds"
 
-local ok, CS = pcall(require, "packages.abcd-system.csfs")
-
 -- 所有的前缀
 local AllPrefixs = { "ex", "hs", "js", "klsp", "mini", "miniex", "mobile", "m_ex", "mou", "ofl", "ol", "ol_js", "ol_ex",
   "olmou", "os", "os_heg", "os_ex", "ty", "ty_ex", "ty_heg", "ty_sp", "sk", "sxfy", "ol_evil", "lan", "delight", "dl", "dlmou" }
@@ -121,6 +119,10 @@ local content = {
   {
     skins = { "yyfy_OkitaSouji__1.jpg", "yyfy_OkitaSouji__2.jpg", "yyfy_OkitaSouji__3.jpg", "yyfy_OkitaSouji__4.jpg" },
     enabled_generals = { "yyfy_OkitaSouji" }
+  },
+  {
+    skins = { "yyfy_ex__nanhualaoxian__1.gif" },
+    enabled_generals = { "yyfy_ex__nanhualaoxian" }
   }
 }
 
@@ -128,15 +130,6 @@ extension:addSkinPackage {
   path = "/image/skins",
   content = content
 }
-
-if ok and CS then
-  CS.addSkin({
-    path = "packages/hidden-clouds/image/skins/yyfy_ex__nanhualaoxian__1.gif",
-    quality = "legend",
-    general = "nanhualaoxian",
-    price = 888888,
-  })
-end
 
 Fk:loadTranslationTable {
   ["hidden-clouds_skin"] = "夜隐浮云",
