@@ -405,7 +405,7 @@ Fk:loadTranslationTable
 }
 
 local SaintQuartz = General:new(extension, "yyfy_SaintQuartz", "yyfy_moon", 3, 3, General.Agender)
-SaintQuartz:addSkills { "yyfy_ChaldeaGate", "yyfy_yinguo" }
+SaintQuartz:addSkills { "yyfy_ChaldeaGate" }
 Fk:loadTranslationTable
 {
   ["yyfy_SaintQuartz"] = "圣晶石系统",
