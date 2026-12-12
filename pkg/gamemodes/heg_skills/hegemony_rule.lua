@@ -262,28 +262,4 @@ hegRule:addEffect(fk.GeneralShown, {
   end,
 })
 
--- 合纵是国战牌包（hegemony）的功能：只有在服务器确实装了国战包、
--- 存在 alliance& 技能时才挂上，保证本拓展不依赖它。
-if Fk.skills and Fk.skills["alliance&"] then
-  hegRule:addEffect(fk.EventPhaseStart, {
-    priority = 0,
-    can_trigger = function(self, event, target, player, data)
-      return target == player and data.phase == Player.Play
-    end,
-    on_trigger = function(self, event, target, player, data)
-      player:addFakeSkill("alliance&")
-    end,
-  })
-
-  hegRule:addEffect(fk.EventPhaseEnd, {
-    priority = 0,
-    can_trigger = function(self, event, target, player, data)
-      return target == player and data.phase == Player.Play
-    end,
-    on_trigger = function(self, event, target, player, data)
-      player:loseFakeSkill("alliance&")
-    end,
-  })
-end
-
 return hegRule
