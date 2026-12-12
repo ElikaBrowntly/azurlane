@@ -2,7 +2,10 @@ local extension = Package:new("SakuraEmpire")
 extension.extensionName = "hidden-clouds"
 extension:loadSkillSkelsByPath("./packages/hidden-clouds/pkg/SakuraEmpire/skills")
 
-local musashi = General:new(extension, "yyfy_musashi", "moe", 5, 5, General.Female)
+-- 势力名：服务器有萌包（moepack）时用 "moe"，否则用本拓展自带的 "yyfy_moe"
+local moe = require("packages.hidden-clouds.moe_kingdom").name
+
+local musashi = General:new(extension, "yyfy_musashi", moe, 5, 5, General.Female)
 musashi:addSkills {"jinghaijinglei", "wuyingrenhao", "gongfangzhihu"}
 Fk:loadTranslationTable
 {
@@ -17,7 +20,7 @@ Fk:loadTranslationTable
   ["!yyfy_musashi"] = "恰如其分的胜利。奖励是你的喜悦和安心的话，我亦能接受。"
 }
 
-local yukikaze = General:new(extension, "yyfy_yukikaze", "moe", 3, 3, General.Female)
+local yukikaze = General:new(extension, "yyfy_yukikaze", moe, 3, 3, General.Female)
 yukikaze:addSkills {"yyfy_xuefeng", "yyfy_buchen", "yyfy_zhuanwu_yukikaze"}
 Fk:loadTranslationTable
 {
@@ -30,7 +33,7 @@ Fk:loadTranslationTable
   ["!yyfy_yukikaze"] = "嗯！诶嘿嘿~最喜欢你了~"
 }
 
-local shinano = General:new(extension, "yyfy_shinano", "moe", 5, 5, General.Female)
+local shinano = General:new(extension, "yyfy_shinano", moe, 5, 5, General.Female)
 shinano:addSkills {"yyfy_xingyezhiyun", "yyfy_youdiezhimeng", "yyfy_shouhuzhiying"}
 Fk:loadTranslationTable
 {

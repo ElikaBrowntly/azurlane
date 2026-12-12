@@ -87,7 +87,9 @@ local heg_description = [==[
 
 ]==]
 
-local H = require "packages.hegemony.util"
+-- 国战工具库内联在本拓展里（pkg/gamemodes/heg_util.lua），
+-- 因此本模式不再 require "packages.hegemony.util"，服务器不装国战包也能加载。
+local H = require "packages.hidden-clouds.pkg.gamemodes.heg_util"
 local W = require "ui_emu.preferences"
 
 local heg
@@ -428,7 +430,10 @@ function HegLogic:prepareDrawPile()
   GameLogic.prepareDrawPile(self)
 
   local room = self.room
-  local allianceCards = table.clone(H.allianceCards)
+  -- 合纵牌库：服务器装了国战包时，由国战牌的包把可合纵的牌填进 hegemony 的 util；
+  -- 此时沿用它的表，保证合纵标记和以前一致。没装国战包时用本地的空表，什么也不贴。
+  local hegemonyUtil = package.loaded["packages.hegemony.util"]
+  local allianceCards = table.clone((hegemonyUtil and hegemonyUtil.allianceCards) or H.allianceCards)
   local addAllianceMark = function(c)
     for i = #allianceCards, 1, -1 do
       local cc = allianceCards[i]
@@ -505,20 +510,36 @@ function HegLogic:attachSkillToPlayers()
     }
     local req = Request:new(players, "CustomDialog")
     req.focus_text = "heg_watch_next_deputy"
-    local path = "packages/hegemony/qml/KnownBothBox.qml"
     for _, p in ipairs(players) do
-      local next = p:getNextAlive()
-      local dat = { next.general, next:getMark("__heg_deputy"), tostring(next.seat) }
+      local nxt = p:getNextAlive()
+      local deputy = nxt:getMark("__heg_deputy")
+      -- 使用本拓展自带的 QML 与 utility 的选将模型；
+      -- 原先的写法引用了 packages/hegemony/qml/KnownBothBox.qml（服务器没有国战包时直接丢路径），
+      -- 且 CustomDialog 的数据结构也已过时。
       req:setData(p, {
-        path = path,
-        data = dat,
+        component = {
+          url = "packages/hidden-clouds/qml/KnownBothBox.qml",
+          model = {
+            url = "packages/utility/qml/models/ChooseGeneralsAndChoiceModel.qml",
+            prop = {
+              cards = { deputy },
+              all_cards = { deputy },
+              disable_cards = {},
+              min = 0,
+              max = 0,
+              prompt = "heg_watch_next_deputy",
+              ok_options = { "OK" },
+              cancel_options = {},
+            },
+          },
+        },
       })
       p:doNotify("GameLog", {
         type = "#WatchGeneral",
         from = p.id,
-        to = { next.id },
+        to = { nxt.id },
         arg = "deputyGeneral",
-        arg2 = next:getMark("__heg_deputy"),
+        arg2 = deputy,
       })
     end
     req:ask()
@@ -584,7 +605,7 @@ heg = fk.CreateGameMode {
   name = "yyfy_hegemony",
   minPlayer = 2,
   maxPlayer = 10,
-  rule = "heg_rule",
+  rule = "yyfy_heg_rule",
   logic = heg_getLogic,
   is_counted = function(self, room)
     return #room.players >= 5
@@ -670,9 +691,24 @@ heg = fk.CreateGameMode {
   build_draw_pile = function(self)
     local room = Fk:currentRoom()
     local draw, void = GameMode.buildDrawPile(self)
-    -- if not Fk.packages["hegemony_cards"] then return draw, void end
-    local thickness = room:getSettings('deckThickness')
-    local cards = table.simpleClone(Fk.packages["hegemony_cards"].cards)
+    local thickness = room:getSettings('deckThickness') or 1
+    local hegemonyCards = Fk.packages["hegemony_cards"]
+    if not hegemonyCards then
+      -- 服务器没有安装国战牌包时（hegemony_cards 不存在），
+      -- 不再引用国战牌堆，改为按“牌堆倍数”复制本局已有的牌堆。
+      if thickness > 1 then
+        local base = table.simpleClone(draw)
+        for _ = 2, thickness do
+          for _, id in ipairs(base) do
+            local c = Fk:getCardById(id)
+            local new_card = room:printCard(c.name, c.suit, c.number)
+            table.insert(draw, new_card.id)
+          end
+        end
+      end
+      return draw, void
+    end
+    local cards = table.simpleClone(hegemonyCards.cards)
     if Fk.packages["lord_cards"] and table.contains(room.disabled_packs, "lord_cards") then
       table.insertTable(cards, Fk.packages["lord_cards"].cards)
     end
@@ -741,7 +777,7 @@ heg = fk.CreateGameMode {
           else
             choice = room:askToChoice(player, {
               choices = choices,
-              skill_name = "heg_rule",
+              skill_name = H.RULE_SKILL,
               prompt = "#wild-choose",
               cancelable = false,
               all_choices = all_choices,
@@ -750,7 +786,7 @@ heg = fk.CreateGameMode {
         elseif table.contains(allKingdoms, player.role) then
           choice = room:askToChoice(player, {
             choices = choices,
-            skill_name = "heg_rule",
+            skill_name = H.RULE_SKILL,
             prompt = "#wild-choose",
             cancelable = false,
             all_choices = all_choices,
@@ -792,7 +828,8 @@ Fk:loadTranslationTable {
   ["#KingdomFiltered"] = "本局移除 %arg，使用 %arg2 4个势力",
   ["#ChooseHegInitialKingdom"] = "国战规则：选择你的初始势力",
   ["wild"] = "野心家",
-  ["heg_rule"] = "国战规则",
+  ["yyfy_heg_rule"] = "国战规则",
+  ["heg_rule"] = "国战规则", -- 兼容旧名字的展示
   ["revealAll"] = "全部明置",
   ["#EnterBattleRoyalMode"] = "游戏进入 <font color=\"red\"><b>鏖战模式</b></font>，所有的【<font color=\"#3598E8\"><b>桃</b></font>】" ..
       "只能当【<font color=\"#3598E8\"><b>杀</b></font>】或【<font color=\"#3598E8\"><b>闪</b></font>】使用或打出，不能用于回复体力",

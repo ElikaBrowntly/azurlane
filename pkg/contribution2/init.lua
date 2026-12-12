@@ -4,6 +4,9 @@ local extension = Package:new("contribution2")
 extension.extensionName = "hidden-clouds"
 extension:loadSkillSkelsByPath("./packages/hidden-clouds/pkg/contribution2/skills")
 
+-- 势力名：服务器有萌包（moepack）时用 "moe"，否则用本拓展自带的 "yyfy_moe"
+local moe = require("packages.hidden-clouds.moe_kingdom").name
+
 local Robbins = General:new(extension, "yyfy__Robbins", "west", 3)
 Robbins:addSkills { "yyfy_plan", "yyfy_organize", "yyfy_lead", "yyfy_motivate", "yyfy_control", "yyfy_coordinate" }
 Fk:loadTranslationTable
@@ -133,7 +136,7 @@ Fk:loadTranslationTable
   ["!yyfy_shiqiang__weiyan"] = "延一腔赤血，终不负主公之恩。",
 }
 
-local yoshino = General:new(extension, "yyfy_TomotakeYoshino", "moe", 3, 3, General.Female)
+local yoshino = General:new(extension, "yyfy_TomotakeYoshino", moe, 3, 3, General.Female)
 yoshino:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino"] = "朝武芳乃",
@@ -143,31 +146,31 @@ Fk:loadTranslationTable {
   ["cv:yyfy_TomotakeYoshino"] = "遥空"
 }
 
-local yoshino1 = General:new(extension, "yyfy_TomotakeYoshino1", "moe", 3, 3, General.Female)
+local yoshino1 = General:new(extension, "yyfy_TomotakeYoshino1", moe, 3, 3, General.Female)
 yoshino1:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino1"] = "朝武芳乃",
   ["~yyfy_TomotakeYoshino2"] = "",
 }
-local yoshino2 = General:new(extension, "yyfy_TomotakeYoshino2", "moe", 3, 3, General.Female)
+local yoshino2 = General:new(extension, "yyfy_TomotakeYoshino2", moe, 3, 3, General.Female)
 yoshino2:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino2"] = "朝武芳乃",
   ["~yyfy_TomotakeYoshino2"] = "",
 }
-local yoshino3 = General:new(extension, "yyfy_TomotakeYoshino3", "moe", 3, 3, General.Female)
+local yoshino3 = General:new(extension, "yyfy_TomotakeYoshino3", moe, 3, 3, General.Female)
 yoshino3:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino3"] = "朝武芳乃",
   ["~yyfy_TomotakeYoshino3"] = "",
 }
-local yoshino4 = General:new(extension, "yyfy_TomotakeYoshino4", "moe", 3, 3, General.Female)
+local yoshino4 = General:new(extension, "yyfy_TomotakeYoshino4", moe, 3, 3, General.Female)
 yoshino4:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino4"] = "朝武芳乃",
   ["~yyfy_TomotakeYoshino4"] = "",
 }
-local yoshino5 = General:new(extension, "yyfy_TomotakeYoshino5", "moe", 3, 3, General.Female)
+local yoshino5 = General:new(extension, "yyfy_TomotakeYoshino5", moe, 3, 3, General.Female)
 yoshino5:addSkills { "yyfy_ciallo", "yyfy_fuhui", "yyfy_shenyue", "yyfy_0721" }
 Fk:loadTranslationTable {
   ["yyfy_TomotakeYoshino5"] = "朝武芳乃",
@@ -179,7 +182,7 @@ yoshino3.total_hidden = true
 yoshino4.total_hidden = true
 yoshino5.total_hidden = true
 
-local Mako = General:new(extension, "yyfy_HitachiMako", "moe", 4, 4, General.Female)
+local Mako = General:new(extension, "yyfy_HitachiMako", moe, 4, 4, General.Female)
 Mako:addSkills { "yyfy_ciallo", "yyfy_renfa", "jiange__weizhu" }
 Fk:loadTranslationTable
 {
@@ -188,7 +191,7 @@ Fk:loadTranslationTable
   ["designer:yyfy_HitachiMako"] = "夜隐浮云"
 }
 
-local Aya = General:new(extension, "yyfy_Aya", "moe", 3, 3, General.Female)
+local Aya = General:new(extension, "yyfy_Aya", moe, 3, 3, General.Female)
 Aya:addSkills { "yyfy_bingruo", "yyfy_jipin" }
 Fk:loadTranslationTable
 {
@@ -197,7 +200,7 @@ Fk:loadTranslationTable
   ["designer:yyfy_Aya"] = "夜隐浮云"
 }
 
-local Murasame = General:new(extension, "yyfy_Murasame", "moe", 3, 3, General.Female)
+local Murasame = General:new(extension, "yyfy_Murasame", moe, 3, 3, General.Female)
 Murasame:addSkills { "yyfy_ciallo", "yyfy_shendao" }
 Murasame.hidden = true
 Fk:loadTranslationTable
@@ -207,7 +210,7 @@ Fk:loadTranslationTable
   ["designer:yyfy_Murasame"] = "夜隐浮云"
 }
 
-local Lena = General:new(extension, "yyfy_Lena", "moe", 3, 3, General.Female)
+local Lena = General:new(extension, "yyfy_Lena", moe, 3, 3, General.Female)
 Lena:addSkills { "yyfy_ciallo", "yyfy_hufu", "yyfy_pingdai" }
 Fk:loadTranslationTable
 {
@@ -216,7 +219,7 @@ Fk:loadTranslationTable
   ["designer:yyfy_Lena"] = "夜隐浮云"
 }
 
-local Masaomi = General:new(extension, "yyfy_ArichiMasaomi", "moe", 4)
+local Masaomi = General:new(extension, "yyfy_ArichiMasaomi", moe, 4)
 Masaomi:addSkills { "yyfy_ciallo", "yyfy_gonglue", "yyfy_tongguan" }
 Fk:loadTranslationTable
 {

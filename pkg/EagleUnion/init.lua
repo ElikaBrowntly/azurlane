@@ -3,7 +3,10 @@ extension.extensionName = "hidden-clouds"
 extension:loadSkillSkelsByPath("./packages/hidden-clouds/pkg/EagleUnion/skills")
 local ok, M = pcall(require, "packages.mobile.pkg.mobile_rare")
 
-local LaffeyII = General:new(extension, "yyfy_LaffeyII", "moe", 2, 2, General.Female)
+-- 势力名：服务器有萌包（moepack）时用 "moe"，否则用本拓展自带的 "yyfy_moe"
+local moe = require("packages.hidden-clouds.moe_kingdom").name
+
+local LaffeyII = General:new(extension, "yyfy_LaffeyII", moe, 2, 2, General.Female)
 LaffeyII:addSkills {"yyfy_zhanyijizeng", "yyfy_beishuizhizhan"}
 Fk:loadTranslationTable
 {
@@ -17,7 +20,7 @@ Fk:loadTranslationTable
   ["!yyfy_LaffeyII"] = "战斗胜利……拉菲……要继续睡觉去了……",
 }
 
-local bilan = General:new(extension, "yyfy_bilan", "moe", 4, 4, General.Female)
+local bilan = General:new(extension, "yyfy_bilan", moe, 4, 4, General.Female)
 if ok then
   bilan:addSkills {"changshi__picai"}
 end
@@ -33,7 +36,7 @@ Fk:loadTranslationTable
   ["!yyfy_bilan"] = "欸嘿嘿~姐姐太忙了，偶尔让我客串下不挺好的嘛~",
 }
 
-local Eldridge = General:new(extension, "yyfy_Eldridge", "moe", 3, 3, General.Female)
+local Eldridge = General:new(extension, "yyfy_Eldridge", moe, 3, 3, General.Female)
 Eldridge:addSkills {"yyfy_caihongjihua", "yyfy_dianqigonglvMax"}
 Fk:loadTranslationTable
 {
