@@ -2,7 +2,10 @@ local extension = Package:new("RoyalNavy")
 extension.extensionName = "hidden-clouds"
 extension:loadSkillSkelsByPath("./packages/hidden-clouds/pkg/RoyalNavy/skills")
 
-local unicorn = General:new(extension, "yyfy_unicorn", "moe", 3, 4, General.Female)
+-- 势力名：服务器有萌包（moepack）时用 "moe"，否则用本拓展自带的 "yyfy_moe"
+local moe = require("packages.hidden-clouds.moe_kingdom").name
+
+local unicorn = General:new(extension, "yyfy_unicorn", moe, 3, 4, General.Female)
 unicorn:addSkills { "yyfy_hangmutexing", "yyfy_unicornsupport", "yyfy_zhihuizhuangtian" }
 Fk:loadTranslationTable
 {
@@ -17,7 +20,7 @@ Fk:loadTranslationTable
   ["!yyfy_unicorn"] = "比起独角兽，指挥下令的哥哥才是MVP哦…？欸嘿嘿，哥哥，恭喜…！"
 }
 
-local Cheshire = General:new(extension, "yyfy_Cheshire", "moe", 4, 4, General.Female)
+local Cheshire = General:new(extension, "yyfy_Cheshire", moe, 4, 4, General.Female)
 Cheshire:addSkills { "yyfy_fangkong", "yyfy_toutu" }
 Fk:loadTranslationTable
 {
