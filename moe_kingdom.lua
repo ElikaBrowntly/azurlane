@@ -65,9 +65,4 @@ end
 M.has_moepack = moepackWillBeLoaded()
 M.name = M.has_moepack and "moe" or "yyfy_moe"
 
-pcall(function()
-  fk.qInfo("[hidden-clouds] moe kingdom = " .. M.name ..
-    (M.has_moepack and " (moepack enabled)" or " (fallback to yyfy_moe)"))
-end)
-
 return M

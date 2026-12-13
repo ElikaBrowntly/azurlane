@@ -542,12 +542,12 @@ function functions.ChangePlayerMoney(player, num, task)
     local data = player:getGlobalSaveState("DR_System_Data") or {}
     globalData.gold = data.gold and data.gold or 0
   end
-  globalData.gold = globalData.gold + num
+  globalData.gold = (globalData.gold or 0) + num
   if num ~= 0 then
     player:saveGlobalState("CS_System_Data", globalData)
     if not task then
       player.room:sendLog {
-        type = "#AD_gold_Change_Log",
+        type = "#yyfy_gold_Change_Log",
         arg = player._splayer:getScreenName(),
         arg2 = num > 0 and "获得" or "失去",
         arg3 = math.abs(num),
@@ -677,13 +677,12 @@ function functions.ChangePlayerSaintQuartz(player, num)
   quartz.quartz_num = before + num
   globalData["SaintQuartz"] = quartz
   player:saveGlobalState("hidden-clouds", globalData)
-  local direction = "获得了" .. tostring(num)
-  if num < 0 then
-    direction = "失去了" .. tostring(math.abs(num))
-  end
   if player.room then
     player.room:sendLog {
-      type = player._splayer:getScreenName() .. direction .. "个<font color = 'blue'>圣晶石</font>",
+      type = "#yyfy_quartz_Change_Log",
+      arg = player._splayer:getScreenName(),
+      arg2 = num >= 0 and "获得" or "失去",
+      arg3 = math.abs(num),
       toast = true,
     }
   end
@@ -849,5 +848,10 @@ function functions.rarerCount(player, rank)
   end
   return count
 end
+
+Fk:loadTranslationTable {
+  ["#yyfy_gold_Change_Log"] = "%arg %arg2 了 %arg3 金币",
+  ["#yyfy_quartz_Change_Log"] = "%arg %arg2 了 %arg3 个圣晶石",
+}
 
 return functions

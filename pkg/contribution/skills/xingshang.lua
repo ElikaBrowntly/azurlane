@@ -5,9 +5,11 @@ local xingshang = fk.CreateSkill({
 
 Fk:loadTranslationTable {
   ["yyfy_xingshang"] = "行商",
-  [":yyfy_xingshang"] = "持恒技，游戏开始时或出牌阶段，你可以花费货币购买一个技能获得；<br>" ..
+  [":yyfy_xingshang"] = "持恒技，游戏开始时或出牌阶段，你可以花费圣晶石购买一个技能获得；<br>" ..
       "你以此法获得的技能不会因对局结束而失去，当你获得本技能后获得这些技能。<br>" ..
       "出牌阶段，你可以以一半的价格出售这些技能。",
+  ["#yyfy_xingshang_pay_gold"] = "通过 %arg 金币支付",
+  ["#yyfy_xingshang_pay_quartz"] = "通过 %arg 圣晶石支付",
 
   ["$yyfy_xingshang1"] = "（叮）",
 }
@@ -109,42 +111,67 @@ local function buy(player)
     prompt = "交易：请选择要购买的技能",
     cancelable = true
   })
-  if #choices == 0 then
+  -- 兼容不同版本 utility 返回的不同结构（技能名数组 / 嵌套数组 / 是否带 skills 字段），
+  -- 统一成"真实存在的技能名"列表；也兼容某些版本回传翻译后的技能名。
+  local chosen = {}
+  local function collectSkills(v)
+    if type(v) == "string" then
+      local name = v
+      if not Fk.skills[name] then
+        for sk_name in pairs(Fk.skills) do
+          if Fk:translate(sk_name) == v then
+            name = sk_name
+            break
+          end
+        end
+      end
+      if Fk.skills[name] then table.insertIfNeed(chosen, name) end
+    elseif type(v) == "table" then
+      if type(v.skills) == "table" then collectSkills(v.skills) end
+      for _, x in ipairs(v) do collectSkills(x) end
+    end
+  end
+  collectSkills(choices)
+  if #chosen == 0 then
+    room:doBroadcastNotify("ShowToast", "没有可购买的技能！")
     return nil
   end
-  local gold = F.ChangePlayerMoney(player, 0)
+
   local globalData = player:getGlobalSaveState("hidden-clouds") or {}
   local quartz = globalData["SaintQuartz"] or {}
-  local saintQuartz = quartz.quartz_num
-  local pay1 = "通过" .. tostring(#choices * 10000) .. "金币支付"
-  local pay2 = "通过" .. tostring(#choices) .. "圣晶石支付"
+  local saintQuartz = quartz.quartz_num or 30 -- 与 ChangePlayerSaintQuartz 的默认初始值保持一致
+  local payGold = "#yyfy_xingshang_pay_gold:::" .. tostring(#chosen * 10000)
+  local payQuartz = "#yyfy_xingshang_pay_quartz:::" .. tostring(#chosen)
   local usablePay = {}
-  if gold >= #choices * 10000 then
-    table.insert(usablePay, pay1)
-  end
-  if saintQuartz >= #choices then
-    table.insert(usablePay, pay2)
+  -- 金币支付暂时关闭：只在 all_choices 里显示为灰色不可点
+  if saintQuartz >= #chosen then
+    table.insert(usablePay, payQuartz)
   end
   if #usablePay == 0 then
-    room:doBroadcastNotify("ShowToast", "货币不足！")
+    room:doBroadcastNotify("ShowToast", "圣晶石不足！")
     return nil
   end
-  choice = room:askToChoice(player, {
+  local payChoice = room:askToChoice(player, {
     choices = usablePay,
-    all_choices = { pay1, pay2 },
+    all_choices = { payGold, payQuartz },
     cancelable = true
   })
-  if choice == "Cancel" then return nil end
-  if choice == pay1 then
-    F.ChangePlayerMoney(player, - #choices * 10000)
+  if payChoice ~= payQuartz then return nil end
+
+  -- 先发技能、确认真的获得后再扣费，避免出现"只扣钱不给技能"
+  room:handleAddLoseSkills(player, chosen)
+  local got = table.filter(chosen, function(s)
+    return player:hasSkill(s, true, true)
+  end)
+  if #got == 0 then
+    room:doBroadcastNotify("ShowToast", "技能获取失败，未扣除费用")
+    return nil
   end
-  if choice == pay2 then
-    F.ChangePlayerSaintQuartz(player, - #choices)
-  end
-  room:handleAddLoseSkills(player, choices)
+  F.ChangePlayerSaintQuartz(player, - #got)
+
   local state = player:getGlobalSaveState("hidden-clouds") or {}
   local save = state["yyfy_xingshang"] or {}
-  for _, s in ipairs(choices) do
+  for _, s in ipairs(got) do
     table.insertIfNeed(save, s)
   end
   state["yyfy_xingshang"] = save
