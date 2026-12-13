@@ -46,38 +46,47 @@ zhangwu:addAcquireEffect(function(self, player, is_start, src)
   player.room:setBanner(zhangwu.name, banner)
 end)
 
+--- 随机获得一个该武将还没有的技能
+--- 没有可获得的技能时什么也不做（不能向 handleAddLoseSkills 传 nil：
+--- 有些拓展会 hook 这个接口，传 nil 会在它们的实现里报错）。
+---@param room Room
+---@param player ServerPlayer
+---@param list string[] 候选技能名
+---@return boolean @ 是否真的获得了技能
+local function gainRandomSkill(room, player, list)
+  local skills = table.filter(list or {}, function(s)
+    return not player:hasSkill(s, true)
+  end)
+  local skill = room:tableRandomPick(skills)
+  if not skill then return false end
+  room:handleAddLoseSkills(player, skill)
+  return true
+end
+
 local function spec(player, data)
   local room = player.room
   local card = data.card
   local mark = player:getTableMark("yyfy_zhangwu-turn")
   local banner = room:getBanner(zhangwu.name)
   if (mark.guanyu or 0) < player.maxHp and card.color == Card.Red then
-    local skills = table.filter(banner.guanyu, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.guanyu = (mark.guanyu or 0) + 1
+    if gainRandomSkill(room, player, banner.guanyu) then
+      mark.guanyu = (mark.guanyu or 0) + 1
+    end
   end
   if (mark.zhangfei or 0) < player.maxHp and card.trueName == "slash" then
-    local skills = table.filter(banner.zhangfei, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.zhangfei = (mark.zhangfei or 0) + 1
+    if gainRandomSkill(room, player, banner.zhangfei) then
+      mark.zhangfei = (mark.zhangfei or 0) + 1
+    end
   end
   if (mark.machao or 0) < player.maxHp and card.color == Card.Black then
-    local skills = table.filter(banner.machao, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.machao = (mark.machao or 0) + 1
+    if gainRandomSkill(room, player, banner.machao) then
+      mark.machao = (mark.machao or 0) + 1
+    end
   end
   if (mark.zhaoyun or 0) < player.maxHp and card.name == "jink" then
-    local skills = table.filter(banner.zhaoyun, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.zhaoyun = (mark.zhaoyun or 0) + 1
+    if gainRandomSkill(room, player, banner.zhaoyun) then
+      mark.zhaoyun = (mark.zhaoyun or 0) + 1
+    end
   end
   return mark
 end
@@ -95,23 +104,19 @@ zhangwu:addEffect(fk.CardUsing, {
     local banner = room:getBanner(zhangwu.name)
     mark = spec(player, data)
     if (mark.zhugeliang or 0) < player.maxHp and card.type == Card.TypeTrick then
-      local skills = table.filter(banner.zhugeliang, function(s)
-        return not player:hasSkill(s, true)
-      end)
-      room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-      mark.zhugeliang = (mark.zhugeliang or 0) + 1
+      if gainRandomSkill(room, player, banner.zhugeliang) then
+        mark.zhugeliang = (mark.zhugeliang or 0) + 1
+      end
     end
     if (mark.huangzhong or 0) < player.maxHp and
         not table.contains(player:getTableMark("@yyfy_zhangwu"), card:getSuitString(true)) then
-      local skills = table.filter(banner.huangzhong, function(s)
-        return not player:hasSkill(s, true)
-      end)
-      room:addTableMarkIfNeed(player, "@yyfy_zhangwu", card:getSuitString(true))
-      if #player:getTableMark("@yyfy_zhangwu") > 3 then
-        room:setPlayerMark(player, "@yyfy_zhangwu", 0)
+      if gainRandomSkill(room, player, banner.huangzhong) then
+        room:addTableMarkIfNeed(player, "@yyfy_zhangwu", card:getSuitString(true))
+        if #player:getTableMark("@yyfy_zhangwu") > 3 then
+          room:setPlayerMark(player, "@yyfy_zhangwu", 0)
+        end
+        mark.huangzhong = (mark.huangzhong or 0) + 1
       end
-      room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-      mark.huangzhong = (mark.huangzhong or 0) + 1
     end
 
     room:setPlayerMark(player, "yyfy_zhangwu-turn", mark)
@@ -132,6 +137,7 @@ zhangwu:addEffect(fk.CardResponding, {
 zhangwu:addEffect(fk.CardUsing, {
   can_trigger = function(self, event, target, player, data)
     return player and player:hasSkill(self) and data.responseToEvent and data.responseToEvent.from == player
+        and player.room:getBanner(zhangwu.name)
         and data.card.trueName == "jink" and data.toCard and data.toCard.trueName == "slash" and
         (player:getTableMark("yyfy_zhangwu-turn").zhaoyun or 0) < player.maxHp
   end,
@@ -140,11 +146,9 @@ zhangwu:addEffect(fk.CardUsing, {
     local room = player.room
     local mark = player:getTableMark("yyfy_zhangwu-turn")
     local banner = room:getBanner(zhangwu.name)
-    local skills = table.filter(banner.zhaoyun, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.zhaoyun = (mark.zhaoyun or 0) + 1
+    if gainRandomSkill(room, player, banner.zhaoyun) then
+      mark.zhaoyun = (mark.zhaoyun or 0) + 1
+    end
     room:setPlayerMark(player, "yyfy_zhangwu-turn", mark)
   end,
 })
@@ -152,6 +156,7 @@ zhangwu:addEffect(fk.CardUsing, {
 zhangwu:addEffect(fk.TargetConfirmed, {
   can_trigger = function(self, event, target, player, data)
     return target == player and player:hasSkill(self) and data.from ~= player and
+        player.room:getBanner(zhangwu.name) and
         not table.contains(player:getTableMark("@yyfy_zhangwu"), data.card:getSuitString(true))
         and (player:getTableMark("yyfy_zhangwu-turn").huangzhong or 0) < player.maxHp
   end,
@@ -160,15 +165,13 @@ zhangwu:addEffect(fk.TargetConfirmed, {
     local room = player.room
     local mark = player:getTableMark("yyfy_zhangwu-turn")
     local banner = room:getBanner(zhangwu.name)
-    local skills = table.filter(banner.huangzhong, function(s)
-      return not player:hasSkill(s, true)
-    end)
-    room:addTableMarkIfNeed(player, "@yyfy_zhangwu", data.card:getSuitString(true))
-    if #player:getTableMark("@yyfy_zhangwu") > 3 then
-      room:setPlayerMark(player, "@yyfy_zhangwu", 0)
+    if gainRandomSkill(room, player, banner.huangzhong) then
+      room:addTableMarkIfNeed(player, "@yyfy_zhangwu", data.card:getSuitString(true))
+      if #player:getTableMark("@yyfy_zhangwu") > 3 then
+        room:setPlayerMark(player, "@yyfy_zhangwu", 0)
+      end
+      mark.huangzhong = (mark.huangzhong or 0) + 1
     end
-    room:handleAddLoseSkills(player, room:tableRandomPick(skills))
-    mark.huangzhong = (mark.huangzhong or 0) + 1
     room:setPlayerMark(player, "yyfy_zhangwu-turn", mark)
   end,
 })

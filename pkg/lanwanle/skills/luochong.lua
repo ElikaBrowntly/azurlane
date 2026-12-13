@@ -259,16 +259,16 @@ luochong:addEffect(fk.RoundStart, {
 luochong:addEffect(fk.GameFinished, {
   priority = 0.0001,
   can_refresh = function(self, event, target, player, data)
-    local temp = player:getGlobalSaveState("hidden-clouds")
+    local temp = player:getGlobalSaveState("hidden-clouds") or {}
     local tempAchieve = temp["lan__luochong_achievement"] or {}
-    local save = player:getGlobalSaveState("glory_days_Achieve")
+    local save = player:getGlobalSaveState("glory_days_Achieve") or {}
     local saveAchieve = save["一时之宠"] or {}
     return tempAchieve.achieved_count == 3 and --hidden-clouds存档满三，向战功存档进一，不可重复
     (saveAchieve == {} or not saveAchieve.num or saveAchieve.num == 0)
   end,
   on_refresh = function(self, event, target, player, data)
     F.addAchievement(player.room, nil, nil, nil, "一时之宠", nil, nil, {player}, false, "夜隐浮云")
-    local temp = player:getGlobalSaveState("hidden-clouds")
+    local temp = player:getGlobalSaveState("hidden-clouds") or {}
     temp["lan__luochong_achievement"] = nil -- 清空hidden-clouds的落宠存档
     player:saveGlobalState("hidden-clouds", temp)
   end
