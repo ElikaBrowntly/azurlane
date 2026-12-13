@@ -1,4 +1,5 @@
 local ok, U = pcall(require, "packages.glory_days.utility")
+local F = require "packages.hidden-clouds.functions"
 
 local extension = Package:new("contribution")
 extension.extensionName = "hidden-clouds"
@@ -617,14 +618,17 @@ local achievements_data = {
   },
 }
 
-if ok and U and type(U.RegisterAchievement) == "function" then
-  for _, a in ipairs(achievements_data) do
-    local data = a.achievements
-    for _, achievement in ipairs(data) do
-      local title = achievement.name
-      local desc = achievement.desc
-      local context = achievement.context or ""
-      U.RegisterAchievement("夜隐浮云", title, context, desc, "general:" .. a.id, false, {}, true)
+for _, a in ipairs(achievements_data) do
+  for _, achievement in ipairs(a.achievements) do
+    local title = achievement.name
+    local desc = achievement.desc
+    local context = achievement.context or ""
+    local imgSrc = "general:" .. a.id
+    -- 注册到本拓展自己的成就表（不依赖 glory_days，服务器没装它也能弹成就）
+    F.registerAchievement("夜隐浮云", title, context, desc, imgSrc)
+    -- 如果装了 glory_days，同时注册进它的成就列表
+    if ok and U and type(U.RegisterAchievement) == "function" then
+      U.RegisterAchievement("夜隐浮云", title, context, desc, imgSrc, false, {}, true)
     end
   end
 end

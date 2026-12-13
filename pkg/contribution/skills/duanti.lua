@@ -41,7 +41,7 @@ local function handleDuantiEffect(self, event, target, player, data)
     if yangCount >= 5 and not player:hasSkill("wuling") then
       room:handleAddLoseSkills(player, "wuling")
       -- 计入战功进度
-      local save = player:getGlobalSaveState("glory_days_Achieve")
+      local save = player:getGlobalSaveState("glory_days_Achieve") or {}
       local saveAchieve = save["医脉相承"] or {}
       if saveAchieve == {} or not saveAchieve.num or saveAchieve.num == 0 then
         room:addPlayerMark(player, "yyfy_duanti_achievement")

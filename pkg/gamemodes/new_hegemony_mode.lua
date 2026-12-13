@@ -426,32 +426,6 @@ function HegLogic:broadcastGeneral()
   end
 end
 
-function HegLogic:prepareDrawPile()
-  GameLogic.prepareDrawPile(self)
-
-  local room = self.room
-  -- 合纵牌库：服务器装了国战包时，由国战牌的包把可合纵的牌填进 hegemony 的 util；
-  -- 此时沿用它的表，保证合纵标记和以前一致。没装国战包时用本地的空表，什么也不贴。
-  local hegemonyUtil = package.loaded["packages.hegemony.util"]
-  local allianceCards = table.clone((hegemonyUtil and hegemonyUtil.allianceCards) or H.allianceCards)
-  local addAllianceMark = function(c)
-    for i = #allianceCards, 1, -1 do
-      local cc = allianceCards[i]
-      if c.name == cc[1] and c.suit == cc[2] and c.number == cc[3] then
-        room:setCardMark(c, "@@alliance-public", 1)
-        table.remove(allianceCards, i)
-        break
-      end
-    end
-  end
-  for _, cid in ipairs(room.draw_pile) do
-    addAllianceMark(Fk:getCardById(cid))
-  end
-  for _, cid in ipairs(room.void) do
-    addAllianceMark(Fk:getCardById(cid))
-  end
-end
-
 local function addHegSkill(player, skill, room)
   player:addFakeSkill(skill)
   local toget = { table.unpack(skill.related_skills) }
@@ -610,6 +584,9 @@ heg = fk.CreateGameMode {
   is_counted = function(self, room)
     return #room.players >= 5
   end,
+  -- whitelist / blacklist 只是“允许 / 禁止哪些包进房间”的过滤器，不是依赖：
+  -- 服务器没有 hegemony 时，下面的名字匹配不到任何包，也不会报错；
+  -- 有 hegemony 时允许本模式使用它的国战牌堆（卡牌数据），代码本身不引用它的任何 Lua 模块。
   whitelist = function(self, pkg)
     return pkg.name == "hegemony_cards" or pkg.type ~= Package.CardPack
   end,
@@ -690,49 +667,71 @@ heg = fk.CreateGameMode {
 
   build_draw_pile = function(self)
     local room = Fk:currentRoom()
-    local draw, void = GameMode.buildDrawPile(self)
-    local thickness = room:getSettings('deckThickness') or 1
-    local hegemonyCards = Fk.packages["hegemony_cards"]
-    if not hegemonyCards then
-      -- 服务器没有安装国战牌包时（hegemony_cards 不存在），
-      -- 不再引用国战牌堆，改为按“牌堆倍数”复制本局已有的牌堆。
-      if thickness > 1 then
-        local base = table.simpleClone(draw)
-        for _ = 2, thickness do
-          for _, id in ipairs(base) do
-            local c = Fk:getCardById(id)
-            local new_card = room:printCard(c.name, c.suit, c.number)
-            table.insert(draw, new_card.id)
-          end
+    local draw, void = {}, {}
+
+    -- 内置标准牌堆：不参与模式白名单筛选，任何服务器上都有
+    local builtinCardPacks = {
+      standard_cards = true,
+      maneuvering = true,
+    }
+    local standardPacks, extraPacks = {}, {}
+
+    for _, pkname in ipairs(Fk.package_names or {}) do
+      local pkg = Fk.packages[pkname]
+      if pkg and pkg.type == Package.CardPack then
+        if builtinCardPacks[pkname] then
+          table.insert(standardPacks, pkg)
+        elseif self:whitelist(pkg) then
+          -- 本模式允许的扩展卡牌包（如国战牌堆），由 whitelist 决定
+          table.insert(extraPacks, pkg)
         end
       end
-      return draw, void
     end
-    local cards = table.simpleClone(hegemonyCards.cards)
-    if Fk.packages["lord_cards"] and table.contains(room.disabled_packs, "lord_cards") then
-      table.insertTable(cards, Fk.packages["lord_cards"].cards)
+
+    -- 有允许的扩展牌堆时以它为准（国战牌堆），没有时退化为内置标准牌堆。
+    -- 这里只依据模式自己的 whitelist，不检查任何具体的拓展包是否存在。
+    local deckPacks = #extraPacks > 0 and extraPacks or standardPacks
+
+    -- 这些卡牌包虽然被“包自带的模式白名单”排除在本模式之外（例如国战牌包只声明给国战模式），
+    -- 但它们就是本模式的牌堆来源，所以要在房间里重新启用，保证求牌/转化等查询也能找到它们。
+    for _, pkg in ipairs(deckPacks) do
+      table.removeOne(room.disabled_packs, pkg.name)
     end
-    local universe = {} ---@type integer[]
-    local already = {} ---@type string[]
-    for _, c in ipairs(cards) do
-      if c.type ~= Card.TypeEquip and not table.contains(already, c.name) then
-        table.insert(universe, c.id)
-        table.insert(already, c.name)
+
+    for _, pkg in ipairs(deckPacks) do
+      for _, c in ipairs(pkg.cards or {}) do
+        if c.is_derived then
+          table.insert(void, c.id)
+        else
+          table.insert(draw, c.id)
+        end
+      end
+    end
+
+    -- 通用牌（复印卡）池：本局牌堆里的非装备牌，按牌名去重
+    local universe, seen = {}, {}
+    for _, id in ipairs(draw) do
+      local c = Fk:getCardById(id)
+      if c and c.type ~= Card.TypeEquip and not seen[c.name] then
+        seen[c.name] = true
+        table.insert(universe, id)
       end
     end
     room:setBanner("universal_cards", universe)
-    table.removeOne(Fk:currentRoom().disabled_packs, "hegemony_cards")
-    local printed = table.simpleClone(cards)
-    while thickness > 1 do
-      for _, c in ipairs(cards) do
-        local new_card = room:printCard(c.name, c.suit, c.number)
-        table.insert(printed, new_card)
+
+    -- “牌堆厚度”：把整副牌堆复制若干份
+    local thickness = room:getSettings("deckThickness") or 1
+    if thickness > 1 then
+      local base = table.simpleClone(draw)
+      for _ = 2, thickness do
+        for _, id in ipairs(base) do
+          local c = Fk:getCardById(id)
+          local new_card = room:printCard(c.name, c.suit, c.number)
+          table.insert(draw, new_card.id)
+        end
       end
-      thickness = thickness - 1
     end
-    for _, c in ipairs(printed) do
-      table.insert(draw, c.id)
-    end
+
     return draw, void
   end,
 

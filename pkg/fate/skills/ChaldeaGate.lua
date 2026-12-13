@@ -17,6 +17,7 @@ gate:addEffect(fk.GameFinished, {
   global = true,
   can_refresh = function(self, event, target, player, data)
     return player and not player.room:getSettings("enableFreeAssign") and player.id > 0
+    and table.contains(Fk:getAllGenerals(), Fk.generals["yyfy_SaintQuartz"])
   end,
   on_refresh = function(self, event, target, player, data)
     local num = table.contains(data.players or {}, player) and 2 or 1
@@ -28,6 +29,7 @@ gate:addEffect(fk.GameStart, {
   global = true,
   can_trigger = function(self, event, target, player, data)
     if not (player and player.id > 0) then return false end
+    if not table.contains(Fk:getAllGenerals(), Fk.generals["yyfy_SaintQuartz"]) then return false end
     local state = player:getGlobalSaveState("hidden-clouds")
     local quartz = state["SaintQuartz"] or {}
     local clothes = quartz.clothes or {} -- 键值表，key为礼装名称，value为所持数量

@@ -80,16 +80,14 @@ yyfy_shicao:addEffect("active", {
 yyfy_shicao:addEffect(fk.GameFinished, {
   priority = 0.0001,
   can_refresh = function(self, event, target, player, data)
-    local temp = player:getGlobalSaveState("hidden-clouds")
+    local temp = player:getGlobalSaveState("hidden-clouds") or {}
     local tempAchieve = temp["yyfy_shicao_achievement"] or {}
-    local save = player:getGlobalSaveState("glory_days_Achieve")
-    local saveAchieve = save["遍尝百草"] or {}
     local count = tempAchieve.achieved_count
     return count and count >= 100 --hidden-clouds存档满100，向战功存档进一
   end,
   on_refresh = function(self, event, target, player, data)
     F.addAchievement(player.room, nil, nil, nil, "遍尝百草", nil, nil, {player}, false, "夜隐浮云")
-    local temp = player:getGlobalSaveState("hidden-clouds")
+    local temp = player:getGlobalSaveState("hidden-clouds") or {}
     temp["yyfy_shicao_achievement"] = nil -- 清空hidden-clouds的识草存档
     player:saveGlobalState("hidden-clouds", temp)
   end

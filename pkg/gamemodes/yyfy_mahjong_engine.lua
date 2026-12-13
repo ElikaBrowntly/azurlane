@@ -868,7 +868,7 @@ function M.UpdateAllStatus(room, state)
 end
 
 -- 吃牌组合：返回所有包含弃牌 d 的顺子组合
----@param handTypes integer[]
+---@param handTypes_ integer[]
 ---@param d integer 被切掉的牌类型
 function M.GetChiCombos(handTypes_, d)
   local counts = countTable(handTypes_)
@@ -2850,9 +2850,11 @@ function M.PlayRound(room, state)
               local handId = findHandIds(turn, t, 1)[1]
               room:moveCardTo(handId, Card.PlayerSpecial, turn, fk.ReasonJustMove, state.skill_name, "yyfy_mj_meld", true, turn)
               local meld = findMeldByType(state.melds[turn.id], t, "pon")
-              meld.type = "kan_added"
-              table.insert(meld.tiles, t)
-              table.insert(meld.cards, handId)
+              if meld then
+                meld.type = "kan_added"
+                table.insert(meld.tiles, t)
+                table.insert(meld.cards, handId)
+              end
               M.OnKan(room, state, turn, "加杠", t, not RULES.kanDoraImmediate)
             else
               -- 暗杠：国士抢杠开启时，先检查他家能否以国士无双抢暗杠
@@ -3508,7 +3510,8 @@ function M.Init(room, players, skill_name)
     local r1, r2 = roll(), roll()
     while r1 == r2 do r1, r2 = roll(), roll() end
     dealer = (r1 > r2) and players[1] or players[2]
-    room:sendLog{ type = "#yyfy_mj_dice", arg = dealer._splayer:getScreenName(), toast = true }
+    -- 静默定庄：只记一条日志，不弹 toast、不做摸牌/弃牌的假动画
+    room:sendLog{ type = "#yyfy_mj_dice", arg = dealer._splayer:getScreenName() }
   else
     for _, p in ipairs(players) do
       if p.role == "lord" then dealer = p break end
@@ -3671,7 +3674,8 @@ function M.Run(room, players, skill_name)
     --   途中流局（abortive_draw）不受听牌连庄开关影响，始终连庄
     local willRenchan
     if result == "win" then
-      local dealerWon = state.lastWinner and state.lastWinner.id == state.dealer.id
+      local lastWinner = state.lastWinner ---@cast lastWinner ServerPlayer?
+      local dealerWon = lastWinner ~= nil and lastWinner.id == state.dealer.id
       willRenchan = dealerWon and RULES.dealerWinRenchan
     elseif state.nagashi_win then
       -- 流局满贯按和了处理：庄家流满则按胡牌连庄开关决定是否连庄

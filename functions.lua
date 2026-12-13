@@ -395,9 +395,56 @@ function functions.broadcastInOrder(player, skillName, max, markName)
   player.room:setPlayerMark(player, markName, index)
 end
 
+--- 本拓展自带的成就注册表：packageName -> title -> {context, desc, imgSrc}
+--- 不再依赖 glory_days 的 getAchievements / RegisterAchievement（服务器没装它也能用）。
+functions.Achievements = functions.Achievements or {}
+
+--- 注册一个成就（只登记数据，不弹框）
+--- @param packageName string @ 成就分包名
+--- @param title string @ 成就标题
+--- @param context? string @ 成就文本（解锁时展示的引言）
+--- @param desc? string @ 成就条件描述
+--- @param imgSrc? string @ 成就图片（"general:<武将名>" 或 "path:<文件路径>"）
+function functions.registerAchievement(packageName, title, context, desc, imgSrc)
+  local pkg = functions.Achievements[packageName] or {}
+  pkg[title] = {
+    context = context,
+    desc = desc,
+    imgSrc = imgSrc,
+  }
+  functions.Achievements[packageName] = pkg
+end
+
+--- 查找成就数据：先查本拓展注册表，再兼容 glory_days 的注册表
+--- @return table? @ {context=..., desc=..., imgSrc=...}
+local function findAchievement(title, packageName)
+  local function search(tbl)
+    if type(tbl) ~= "table" then return nil end
+    if packageName and type(tbl[packageName]) == "table" and type(tbl[packageName][title]) == "table" then
+      return tbl[packageName][title]
+    end
+    for _, pkg in pairs(tbl) do
+      if type(pkg) == "table" and type(pkg[title]) == "table" then
+        return pkg[title]
+      end
+    end
+    return nil
+  end
+
+  local own = search(functions.Achievements)
+  if own then return own end
+
+  -- 服务器装了 glory_days 时，它的注册表里也可能有同名成就
+  if okG and G and type(G.getAchievements) == "function" then
+    local ok, achievements = pcall(G.getAchievements)
+    if ok then return search(achievements) end
+  end
+  return nil
+end
+
 --- 弹出成就
 --- @param room Room @ 游戏房间
---- @param type? string|AchievementType @ 成就框样式
+--- @param type? string|AchievementType @ 成就框样式（保留参数以兼容旧调用）
 --- @param width? integer @ 成就框宽度，默认250
 --- @param height? integer @ 成就框高度，默认50
 --- @param title string @ 成就标题
@@ -405,61 +452,63 @@ end
 --- @param imgSrc? string|AchievementImgSrc @ 成就图片，默认与已注册成就相同
 --- @param players? ServerPlayer[] @ 要弹出成就的玩家们，默认为全员
 --- @param repeatable? boolean @ 是否可重复达成，默认不可重复
---- @param packageName? string @ 成就分包名，用于仅填写title时，防止同名成就的读取错误，否则默认读取第一个同名title
+--- @param packageName? string @ 成就分包名，用于仅填写title时，防止同名成就的读取错误
 function functions.addAchievement(room, type, width, height, title, context, imgSrc, players, repeatable, packageName)
   type = type or "steam"
   width = width or 250
   height = height or width / 5
   title = title or "Hellow World!"
+
+  -- 补全成就文本/图片：不再无条件调用 glory_days 的 getAchievements()
   if not context or not imgSrc then
-    local achievements = G.getAchievements()
-    if packageName and achievements[packageName] then
-      context = context or achievements[packageName].context
-      imgSrc = imgSrc or achievements[packageName].imgSrc
-    else
-      for _, pkg in pairs(achievements) do
-        for name, achievement in pairs(pkg) do
-          if name == title then
-            context = context or achievement.context
-            imgSrc = imgSrc or achievement.imgSrc
-            break
-          end
-        end
-      end
+    local data = findAchievement(title, packageName)
+    if data then
+      context = context or data.context
+      imgSrc = imgSrc or data.imgSrc
     end
   end
+
   players = players or room.players
   repeatable = repeatable or false
+
   local viewPlayers = {}
   for _, cp in pairs(players) do
-    local oldcpData = cp:getGlobalSaveState("glory_days") or {}
-    local oldachievements = oldcpData["glory_days_achievements"] or {}
-    local achievements = cp:getGlobalSaveState("glory_days_Achieve") or {}
-    if oldcpData["glory_days_achievements"] then
-      achievements = table.simpleClone(oldachievements)
-      oldcpData["glory_days_achievements"] = nil
-      cp:saveGlobalState("glory_days", oldcpData)
-    end
-    if not achievements[title] or not achievements[title].num or repeatable then
-      achievements[title] = achievements[title] or {}
-      achievements[title].num = (achievements[title].num or 0) + 1
-      if achievements[title].num == 1 then
-        achievements[title].time = G.getPresentTime(6)
+    if cp.id > 0 then -- 人机没有成就存档
+      local oldcpData = cp:getGlobalSaveState("glory_days") or {}
+      local oldachievements = oldcpData["glory_days_achievements"] or {}
+      local achievements = cp:getGlobalSaveState("glory_days_Achieve") or {}
+      if oldcpData["glory_days_achievements"] then
+        achievements = table.simpleClone(oldachievements)
+        oldcpData["glory_days_achievements"] = nil
+        cp:saveGlobalState("glory_days", oldcpData)
       end
-      table.insert(viewPlayers, cp)
-      cp:saveGlobalState("glory_days_Achieve", achievements)
+      if not achievements[title] or not achievements[title].num or repeatable then
+        achievements[title] = achievements[title] or {}
+        achievements[title].num = (achievements[title].num or 0) + 1
+        if achievements[title].num == 1 then
+          achievements[title].time = os.date("%Y/%m/%d %H:%M:%S")
+        end
+        table.insert(viewPlayers, cp)
+        cp:saveGlobalState("glory_days_Achieve", achievements)
+      end
     end
   end
+
+  if #viewPlayers == 0 then return end
+
+  -- 用核心自带的 SuperLightBox 展示，不依赖 glory_days 的 QML 资源
+  -- 只显示成就名：核心的 GlowText 不会自动换行，长引言会被裁掉
+  local text = "获得成就：" .. tostring(title)
+  text = text:gsub(":", "：") -- processPrompt 以 ":" 分段，避免被误解析
   room:doAnimate("SuperLightBox", {
-    path = "packages/glory_days/qml/Achievement.qml",
     data = {
-      type = type,
-      width = width,
-      height = height,
-      title = title,
-      context = context,
-      imgSrc = imgSrc
-    }
+      text = text,
+      bgColor = "#00000080",
+      contentAreaColor = "#1f1f1fcc",
+      contentAreaSize = 0.45,
+      pause = 2200,
+      fade = 500,
+    },
   }, viewPlayers)
 end
 

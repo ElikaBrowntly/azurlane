@@ -448,27 +448,6 @@ function H.enterBattleRoyalMode(room)
   end
 end
 
------------------------- 合纵 ------------------------
-
--- 合纵牌库。没有国战牌包时为空表，prepareDrawPile 不会贴任何标记。
-H.allianceCards = {}
-
---- 向合纵库中加载一张卡牌
----@param card table @ 要加载的卡牌
-function H.addCardToAllianceCards(card)
-  table.insertIfNeed(H.allianceCards, card)
-end
-
---- 向扩展包添加一张可合纵的牌
----@param extension Package
----@param name string
----@param suit integer
----@param number integer
-function H.addAllianceCardSpec(extension, name, suit, number)
-  extension:addCardSpec(name, suit, number)
-  H.addCardToAllianceCards { name, suit, number }
-end
-
 Fk:loadTranslationTable {
   ["@!!vanguard"] = "先驱",
   [":@!!vanguard"] = "出牌阶段，你可以弃一枚“先驱”，将手牌摸至4张，然后观看一名其他角色的一张暗置武将牌。",

@@ -76,7 +76,8 @@ local function applyRoomRules(room)
     RULES.duelMode = false
     RULES.selfWear = true
   else
-    applyRoomRules(room)
+    -- 4 人（或更多）：使用创建房间时选择的“游戏规则”预设，未选择时回退雀魂规则
+    RULES.applyPreset(room:getSettings("yyfy_mj_rule_preset") or "yyfy_mj_rule_jousou")
     RULES.twoPlayerMode = false
     RULES.duelMode = false
     RULES.selfWear = true
@@ -211,8 +212,9 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
   end,
   build_draw_pile = function(self)
     local room = Fk:currentRoom()
-    local draw, void = GameMode.buildDrawPile(self)
-    draw = draw or {}
+    -- 牌山完全由本模式现场印。yyfy_mahjong_tiles 里的 136 张牌只用于给引擎登记牌名/牌面，
+    -- 不能再作为普通牌堆加进来，否则牌山会变成双倍（引擎按 136 / 108 张设计）。
+    local draw, void = {}, {}
     local function printNTimes(name, n, number)
       for _ = 1, n do table.insert(draw, room:printCard(name, Card.NoSuit, number or 1).id) end
     end
