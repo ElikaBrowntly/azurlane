@@ -69,8 +69,6 @@ GraphicsBox {
 
       const warm = function () {
         if (comp.status !== Component.Ready) {
-          console.warn("YyfyMahjongResultBox: GameOverModel 预热失败:",
-                       comp.errorString());
           return;
         }
         // 实例化一次再销毁：让 Qt.labs.qmlmodels / TableModel 的插件与类型彻底就绪。
@@ -79,14 +77,12 @@ GraphicsBox {
           const obj = comp.createObject();
           if (obj) obj.destroy();
         } catch (e) {
-          console.warn("YyfyMahjongResultBox: GameOverModel 预实例化失败", e);
         }
       };
 
       if (comp.status === Component.Loading) comp.statusChanged.connect(warm);
       else warm();
     } catch (e) {
-      console.warn("YyfyMahjongResultBox: 无法预热 GameOverModel", e);
     }
   }
 
@@ -97,16 +93,7 @@ GraphicsBox {
       const comp = Qt.createComponent("LunarLtk.Pages.Popups", "GameOverBox");
       if (!comp) return;
       gameOverBoxPrewarm = comp;
-      const check = function () {
-        if (comp.status === Component.Error) {
-          console.warn("YyfyMahjongResultBox: GameOverBox 预热失败:",
-                       comp.errorString());
-        }
-      };
-      if (comp.status === Component.Loading) comp.statusChanged.connect(check);
-      else check();
     } catch (e) {
-      console.warn("YyfyMahjongResultBox: 无法预热 GameOverBox", e);
     }
   }
 
@@ -200,7 +187,6 @@ GraphicsBox {
       return Ltk.createCardModelFromName(d.name,
         { known: true, suit: "nosuit", color: "nocolor", number: number });
     } catch (e) {
-      console.warn("YyfyMahjongResultBox: 指示牌模型创建失败", e);
       return null;
     }
   }
@@ -300,7 +286,6 @@ GraphicsBox {
       else if (p && p.payload && typeof p.payload === "object") p = p.payload;
       apply(p || {});
     } catch (e) {
-      console.warn("YyfyMahjongResultBox: 组装结算数据失败", e);
       info = {};
       entries = [];
       revealed = 0;

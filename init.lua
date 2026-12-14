@@ -37,6 +37,29 @@ for _, godLike in ipairs({ "god", "evil" }) do
   Fk:appendKingdomMap(godLike, moeKingdoms)
 end
 
+-- 本包有部分武将借用了其它拓展的技能（例如烂邓艾的「骤袭」来自 tenyear、部分武将用 ol/mobile 的技能）。
+-- 如果服务器/客户端没有加载那个拓展，技能名会残留在武将的技能列表里：
+--   * 客户端打开武将详情页时 Fk.skill_skels[name] 为 nil，直接报错、页面打不开；
+--   * 开局给武将附加技能时也可能拿到 nil。
+-- 等所有拓展加载完（postLoad）后，把本包武将身上“实际不存在的技能”清理掉；
+-- 对应拓展存在时保持不变。这样少了谁也不会崩，只是少一个技能。
+if Fk.addPostLoadFunc then
+  Fk:addPostLoadFunc(function()
+    for _, general in pairs(Fk.generals or {}) do
+      if general.package and general.package.extensionName == "hidden-clouds" then
+        local function exists(name)
+          return Fk.skill_skels[name] ~= nil
+        end
+        general.all_skills = table.filter(general.all_skills or {}, function(e)
+          return exists(e[1])
+        end)
+        general.other_skills = table.filter(general.other_skills or {}, exists)
+        general.related_other_skills = table.filter(general.related_other_skills or {}, exists)
+      end
+    end
+  end)
+end
+
 return {
   mahjong_tiles,
   contribution,
