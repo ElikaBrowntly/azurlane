@@ -85,22 +85,35 @@ quanneng:addEffect(fk.TurnStart, {
         table.insertIfNeed(disabled_skills, skill)
       end
     end
-    local req = Request:new(player, "CustomDialog")
-    req.focus_text = quanneng.name
-    req:setData(player, {
-      path = "packages/hidden-clouds/qml/quanneng.qml",
-      data = { available_skills, disabled_skills }, -- 传递可用技能和禁用技能
-    })
-    req:setDefaultReply(player, "")
-    local result = req:getResult(player)
-
-    if not result or result == "" then
-      return false -- 用户取消
+    local chosen_skills = {}
+    if player.id < 0 then
+      local pool = table.simpleClone(available_skills)
+      for _ = 1, math.min(3, #pool) do
+        local index = math.random(#pool)
+        table.insert(chosen_skills, pool[index])
+        table.remove(pool, index)
+      end
+    else
+      local result = room:askToCustomDialog(player, {
+        skill_name = quanneng.name,
+        component = {
+          url = "packages/hidden-clouds/qml/quanneng.qml",
+          prop = {
+            availableSkills = available_skills,
+            disabledFromData = disabled_skills,
+          },
+        },
+      })
+      if type(result) == "table" then
+        chosen_skills = result
+      elseif type(result) == "string" and result ~= "" then
+        local ok, decoded = pcall(json.decode, result)
+        if ok and type(decoded) == "table" then
+          chosen_skills = decoded
+        end
+      end
     end
-
-    -- 解析返回的 JSON 字符串
-    local ok, chosen_skills = pcall(json.decode, result)
-    if not ok or type(chosen_skills) ~= "table" or #chosen_skills == 0 then
+    if #chosen_skills == 0 then
       return false
     end
     -- -- 让玩家选择至多3个技能

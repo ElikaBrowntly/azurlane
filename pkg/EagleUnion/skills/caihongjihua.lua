@@ -76,18 +76,43 @@ skill:addEffect(fk.DetermineDamageInflicted, {
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and player:getMark("@@yyfy_caihongjihua-turn") > 0
   end,
+  on_cost = Util.TrueFunc,
   on_use = function (self, event, target, player, data)
     data:preventDamage()
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryPhase)
+  end
+})
+
+skill:addEffect(fk.BeforeHpChanged, {
+  priority = 2,
+  anim_type = "defensive",
+  can_trigger = function (self, event, target, player, data)
+    return target == player and player:hasSkill(self) and player:getMark("@@yyfy_caihongjihua-turn") > 0
+      and data.num < 0
+  end,
+  on_cost = Util.TrueFunc,
+  on_use = function (self, event, target, player, data)
+    data.num = 0
+    data.shield_lost = 0
+    data.prevented = true
+    data.preventDying = true
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryPhase)
   end
 })
 
 skill:addEffect(fk.PreHpLost, {
+  priority = 2,
   anim_type = "defensive",
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and player:getMark("@@yyfy_caihongjihua-turn") > 0
   end,
+  on_cost = Util.TrueFunc,
   on_use = function (self, event, target, player, data)
     data:preventHpLost()
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(skill.name, 0, Player.HistoryPhase)
   end
 })
 

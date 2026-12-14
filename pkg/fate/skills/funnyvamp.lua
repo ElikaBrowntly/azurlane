@@ -68,6 +68,7 @@ yyfy_FunnyVamp:addEffect("active", {
 
 -- 防止伤害
 yyfy_FunnyVamp:addEffect(fk.DetermineDamageInflicted, {
+  priority = 2,
   can_trigger = function(self, event, target, player, data)
     return data.to:getMark("@!fate_wudi") > 0
     and player and player:hasSkill(self.name)
@@ -84,7 +85,33 @@ yyfy_FunnyVamp:addEffect(fk.DetermineDamageInflicted, {
     }
     -- 移除护盾
     room:setPlayerMark(t, "@!fate_wudi", 0)
+    player:setSkillUseHistory(yyfy_FunnyVamp.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(yyfy_FunnyVamp.name, 0, Player.HistoryPhase)
     return true
+  end,
+})
+
+yyfy_FunnyVamp:addEffect(fk.BeforeHpChanged, {
+  priority = 2,
+  can_trigger = function(self, event, target, player, data)
+    return data and data.reason == "damage" and data.who and data.who:getMark("@!fate_wudi") > 0
+    and player and player:hasSkill(self.name)
+  end,
+  on_cost = Util.TrueFunc,
+  on_use = function(self, event, target, player, data)
+    local room = player.room
+    local t = data.who
+    data.num = 0
+    data.shield_lost = 0
+    data.prevented = true
+    data.preventDying = true
+    room:sendLog{
+      type = "#yyfy_FunnyVamp-shield",
+      from = t.id,
+    }
+    room:setPlayerMark(t, "@!fate_wudi", 0)
+    player:setSkillUseHistory(yyfy_FunnyVamp.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(yyfy_FunnyVamp.name, 0, Player.HistoryPhase)
   end,
 })
 
