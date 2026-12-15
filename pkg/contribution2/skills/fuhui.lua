@@ -11,6 +11,7 @@ Fk:loadTranslationTable{
 }
 
 fuhui:addEffect(fk.DetermineDamageInflicted, {
+  priority = 2,
   anim_type = "defensive",
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and not data.card
@@ -18,6 +19,26 @@ fuhui:addEffect(fk.DetermineDamageInflicted, {
   on_cost = Util.TrueFunc,
   on_use = function (self, event, target, player, data)
     data:preventDamage()
+    player:setSkillUseHistory(fuhui.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(fuhui.name, 0, Player.HistoryPhase)
+  end
+})
+
+fuhui:addEffect(fk.BeforeHpChanged, {
+  priority = 2,
+  anim_type = "defensive",
+  can_trigger = function (self, event, target, player, data)
+    return target == player and player:hasSkill(self) and data.reason == "damage"
+      and data.damageEvent and not data.damageEvent.card
+  end,
+  on_cost = Util.TrueFunc,
+  on_use = function (self, event, target, player, data)
+    data.num = 0
+    data.shield_lost = 0
+    data.prevented = true
+    data.preventDying = true
+    player:setSkillUseHistory(fuhui.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(fuhui.name, 0, Player.HistoryPhase)
   end
 })
 

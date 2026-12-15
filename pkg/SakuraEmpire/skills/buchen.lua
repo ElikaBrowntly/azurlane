@@ -17,6 +17,7 @@ Fk:loadTranslationTable {
 }
 
 buchen:addEffect(fk.DetermineDamageInflicted, {
+  priority = 2,
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self)
   end,
@@ -27,10 +28,13 @@ buchen:addEffect(fk.DetermineDamageInflicted, {
     else
       data.damage = 1
     end
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryPhase)
   end
 })
 
 buchen:addEffect(fk.BeforeHpChanged, {
+  priority = 2,
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and data.num < 0 and player.hp + data.num <= 0
   end,
@@ -57,11 +61,13 @@ buchen:addEffect(fk.BeforeHpChanged, {
     else
       room:setPlayerMark(player, "@yyfy_buchen", 6)
     end
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryPhase)
   end
 })
 
 buchen:addEffect(fk.DetermineDamageInflicted, {
-  priority = 2,
+  priority = 3,
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and
     (player:getMark("@@yyfy_buchen-turn") > 0 or player:getMark("@yyfy_buchen") > 0)
@@ -69,19 +75,25 @@ buchen:addEffect(fk.DetermineDamageInflicted, {
   on_cost = Util.TrueFunc,
   on_use = function (self, event, target, player, data)
     data:preventDamage()
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryPhase)
   end
 })
 
 buchen:addEffect(fk.BeforeHpChanged, {
-  priority = 2,
+  priority = 3,
   can_trigger = function (self, event, target, player, data)
     return target == player and player:hasSkill(self) and data.num < 0
-    and player:getMark("@yyfy_buchen") > 0
+    and (player:getMark("@@yyfy_buchen-turn") > 0 or player:getMark("@yyfy_buchen") > 0)
   end,
   on_cost = Util.TrueFunc,
   on_use = function (self, event, target, player, data)
+    data.num = 0
+    data.shield_lost = 0
     data.prevented = true
     data.preventDying = true
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(buchen.name, 0, Player.HistoryPhase)
   end
 })
 

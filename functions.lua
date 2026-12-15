@@ -62,7 +62,7 @@ end
 ---@return boolean
 function functions.isEnemy(from, to)
   if not from or not to then return false end -- 不虚空索敌
-  if from.id == to.id then return false end -- 自己不是敌人
+  if from.id == to.id then return false end   -- 自己不是敌人
   local mode = from.room and from.room:getSettings('gameMode')
   local isHeg = mode == "yyfy_hegemony" or mode == "new_heg_mode"
   if isHeg then
@@ -778,13 +778,13 @@ function functions.rareRank(general)
     "taishici", "pangde", "yuanshao", "yanliangwenchou", "zhurong", "menghuo", "xuhuang", "caopi",
     "sunjian", "dongzhuo", "jiaxu", "zhanghe", "dengai", "sunce", "sunliang", "ol__menghuo",
     "ol__sunliang", "thunder__yuanshu", "fazheng", "yujin", "ol__yujin", "wuguotai", "gaoshun",
-    "ol__gaoshun", "liaohua", "chengpu", "huaxiong", "jianyong", "panzhangmazhong",--到这里
+    "ol__gaoshun", "liaohua", "chengpu", "huaxiong", "jianyong", "panzhangmazhong", --到这里
     "ol__guyong", "ol_ex__lvmeng", "ol_ex__lidian" }
   local rare = { "std__yuanshu", "std__huaxiong", "diaochan", "huangzhong", "caoren", "zhoutai",
     "dianwei", "lusu", "jiangwei", "caiwenji", "yanyan", "wangping", "wangji", "luji", "ol__caoren",
     "ol__zhoutai", "ol__dianwei", "chendao", "ol__masu", "zhangchunhua", "lingtong", "chengong",
     "guanxingzhangbao", "madai", "wangyi", "xunyou", "zhonghui", "bulianshi", "handang", "guanping",
-    "liufeng", "caochong", "guohuai", "ol__guohuai", "yufan", "fuhuanghou", "liru",--到这里
+    "liufeng", "caochong", "guohuai", "ol__guohuai", "yufan", "fuhuanghou", "liru", --到这里
     "ol__caozhen", "ol__quancong",
     "ol__jikang", "ol__xinxianying", "ol_ex__caocao", "ol_ex__liubei", "ol_ex__zhaoyun",
     "ol_ex__xiaoqiao", "ol_ex__yuji", "ol_ex__wolong", "ol_ex__pangtong", "ol_ex__taishici",
@@ -792,7 +792,7 @@ function functions.rareRank(general)
     "ol_ex__sunce", "ol_ex__gaoshun", "ol_ex__caozhang" }
   local epic = { "zuoci", "kuailiangkuaiyue", "luzhi", "ol__luzhi", "zhugezhan", "guanqiujian",
     "ol__guanqiujian", "ol__zhoufei", "zhoufei", "lukang", "godliubei", "godlvbu", "godlvmeng",
-    "godzhouyu", "ol__godzhangliao",--到这里
+    "godzhouyu", "ol__godzhangliao", --到这里
     "ol_ex__huaxiong", "ol_ex__xiahouyuan", "ol_ex__huangzhong",
     "ol_ex__weiyan", "ol_ex__zhangjiao", "ol_ex__dianwei", "ol_ex__pangde", "ol_ex__yanliangwenchou",
     "ol_ex__xuhuang",
@@ -804,7 +804,7 @@ function functions.rareRank(general)
     "ol_ex__caifuren", "ol_ex__xiahoushi" }
   local legend = { "xuyou", "zhangxiu", "ol__godhuangzhong", "ol__godguanyu", "goddianwei",
     "godsimayi", "godsunquan", "ol__godzhangjiao", "ol__godcaocao", "godganning", "godzhugeliang",
-    "godzhaoyun", "godluxun",--到这里
+    "godzhaoyun", "godluxun", --到这里
     "ol_ex__sunquan", "ol_ex__xunyu", "ol_ex__caozhi", "ol_ex__zhangchunhua", "ol_ex__xusheng",
     "ol_ex__wangyi" }
   local limited = { "ol_ex__zuoci" }
@@ -849,9 +849,112 @@ function functions.rarerCount(player, rank)
   return count
 end
 
-Fk:loadTranslationTable {
-  ["#yyfy_gold_Change_Log"] = "%arg %arg2 了 %arg3 金币",
-  ["#yyfy_quartz_Change_Log"] = "%arg %arg2 了 %arg3 个圣晶石",
-}
+function functions.hash()
+  local M = {}
+
+  local function bxor(a, b)
+    local r, bit = 0, 1
+    while a > 0 or b > 0 do
+      local x, y = a % 2, b % 2
+      if x ~= y then r = r + bit end
+      a = (a - x) / 2
+      b = (b - y) / 2
+      bit = bit * 2
+    end
+    return r
+  end
+
+  -- 短小 djb2 哈希，输出 8 位小写 hex；只用于彩蛋，不是 SHA/MD5
+  function M.sumhexa(s)
+    local h = 5381
+    for i = 1, #s do
+      h = (h * 33 + s:byte(i)) % 4294967296
+    end
+    return string.format("%08x", h)
+  end
+
+  function M.hashFile(path)
+    local f, err = io.open(path, "rb")
+    if not f then
+      error("hidden-clouds: cannot open key file: " .. tostring(path) .. " (" .. tostring(err) .. ")")
+    end
+    local s = f:read("*a")
+    f:close()
+    return M.sumhexa(s)
+  end
+
+  local function bin2hex(s)
+    local t = {}
+    for i = 1, #s do
+      t[i] = string.format("%02x", s:byte(i))
+    end
+    return table.concat(t)
+  end
+
+  local function hex2bin(hex)
+    hex = hex:gsub("%s+", "")
+    if #hex % 2 ~= 0 then error("hidden-clouds: bad hex length") end
+    return (hex:gsub("%x%x", function(cc)
+      return string.char(tonumber(cc, 16))
+    end))
+  end
+
+  function M.encrypt(src, key)
+    local out = {}
+    local n = #key
+    for i = 1, #src do
+      local kb = key:byte((i - 1) % n + 1)
+      out[i] = string.char(bxor(src:byte(i), kb))
+    end
+    return bin2hex(table.concat(out))
+  end
+
+  function M.decrypt(hex, key)
+    local s = hex2bin(hex)
+    local out = {}
+    local n = #key
+    for i = 1, #s do
+      local kb = key:byte((i - 1) % n + 1)
+      out[i] = string.char(bxor(s:byte(i), kb))
+    end
+    return table.concat(out)
+  end
+
+  -- 解密后执行 chunk；密文源码应写成 return function(...) ... end
+  function M.loadEncrypted(hex, keyPath, chunkname)
+    local src = M.decrypt(hex, M.hashFile(keyPath))
+    local loader = loadstring or load
+    local chunk, err = loader(src, chunkname or "=hidden-clouds")
+    if not chunk then
+      error("hidden-clouds load error: " .. tostring(err))
+    end
+    return chunk()
+  end
+
+  function M.runEncrypted(hex, keyPath, chunkname, ...)
+    local f = M.loadEncrypted(hex, keyPath, chunkname)
+    if type(f) ~= "function" then
+      error("hidden-clouds: decrypted chunk did not return a function")
+    end
+    return f(...)
+  end
+
+  return M
+end
+
+if Fk and Fk.loadTranslationTable then
+  Fk:loadTranslationTable {
+    ["#yyfy_gold_Change_Log"] = "%arg %arg2 了 %arg3 金币",
+    ["#yyfy_quartz_Change_Log"] = "%arg %arg2 了 %arg3 个圣晶石",
+  }
+end
+
+local H = functions.hash()
+functions.sumhexa = H.sumhexa
+functions.hashFile = H.hashFile
+functions.encrypt = H.encrypt
+functions.decrypt = H.decrypt
+functions.loadEncrypted = H.loadEncrypted
+functions.runEncrypted = H.runEncrypted
 
 return functions

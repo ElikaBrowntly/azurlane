@@ -267,6 +267,15 @@ Fk:loadTranslationTable {
   ["designer:yyfy_naiyazi"] = "今天也依旧不幸"
 }
 
+local nyarlathotep = General:new(extension, "yyfy_Nyarlathotep", "god", 10, 10, General.Agender)
+nyarlathotep:addSkills { "yyfy_jingshenruqin", "yyfy_bukemingzhuang" }
+nyarlathotep.hidden = true
+Fk:loadTranslationTable {
+  ["yyfy_Nyarlathotep"] = "奈亚拉托提普",
+  ["#yyfy_Nyarlathotep"] = "蠕行的混沌",
+  ["designer:yyfy_Nyarlathotep"] = "今天也依旧不幸/夜隐浮云"
+}
+
 local yi__liushan = General:new(extension, "yyfy_yi__liushan", "evil", 3)
 yi__liushan:addSkills { "yyfy_kongquan" }
 Fk:loadTranslationTable {

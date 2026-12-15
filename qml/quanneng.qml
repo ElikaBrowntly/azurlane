@@ -29,9 +29,30 @@ GraphicsBox {
         "yyfy_qiangfeng"   // 强风
     ]
     property var skillNames: ["战士", "山羊", "牡羊", "凤凰", "少年", "山猪", "骆驼", "白马", "公牛", "强风"]
-    property var disabledSkills: []     // 不可选的技能列表（显示灰色）
+    property var availableSkills: []
+    property var disabledFromData: []
+    property var disabledSkills: {
+        var available = toList(availableSkills)
+        var disabled = toList(disabledFromData)
+        var out = []
+        for (var i = 0; i < allSkills.length; i++) {
+            var skill = allSkills[i]
+            if (disabled.indexOf(skill) !== -1 ||
+                (available.length > 0 && available.indexOf(skill) === -1)) {
+                out.push(skill)
+            }
+        }
+        return out
+    }
     property var selectedSkills: []     // 当前选中的技能
     property int maxSelect: 3
+
+    function toList(v) {
+        var out = []
+        if (!v) return out
+        for (var i = 0; i < v.length; i++) out.push(v[i])
+        return out
+    }
 
     // 几何参数
     property real centerX: width / 2
@@ -147,37 +168,12 @@ GraphicsBox {
             enabled: selectedSkills.length > 0 && selectedSkills.length <= maxSelect
             onClicked: {
                 close();
-                ClientInstance.replyToServer("", JSON.stringify(selectedSkills));
+                ClientInstance.replyToServer("", selectedSkills);
             }
         }
     }
 
     function updateButtonState() {
         confirmBtn.enabled = selectedSkills.length > 0 && selectedSkills.length <= maxSelect;
-    }
-
-    // 加载数据
-    function loadData(data) {
-        // data 格式: [available_skills, disabled_skills]
-        // available_skills: 本次可选的技能列表（即未被上一回合禁用）
-        // disabled_skills: 显式禁用的技能列表（例如上回合获得过的）
-        if (data && data.length >= 2) {
-            var available = data[0] || [];
-            var disabledFromData = data[1] || [];
-            // 计算最终禁用列表：所有不在 available 中的技能 + 显式禁用的技能
-            var newDisabled = [];
-            for (var i = 0; i < allSkills.length; i++) {
-                var skill = allSkills[i];
-                if (available.indexOf(skill) === -1 || disabledFromData.indexOf(skill) !== -1) {
-                    newDisabled.push(skill);
-                }
-            }
-            disabledSkills = newDisabled;
-        } else {
-            disabledSkills = [];
-        }
-        selectedSkills = [];
-        updateButtonState();
-        canvas.requestPaint();
     }
 }

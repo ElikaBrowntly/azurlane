@@ -106,8 +106,8 @@ yyfy_shanzhixinzang:addEffect(fk.TurnEnd, {
 yyfy_shanzhixinzang:addEffect(fk.DamageCaused, {
   can_trigger = function(self, event, target, player, data)
     -- 检查是否有伤害加成标记，且造成伤害的技能是蓄力技
-    return data.from:getMark("yyfy_shanzhixinzang_damage-turn") > 0 and
-           player and player:hasSkill(self.name) and
+    return player and data.from == player and player:getMark("yyfy_shanzhixinzang_damage-turn") > 0 and
+           player:hasSkill(self.name) and
            data.skillName and Fk.skills[data.skillName] and
            Fk.skills[data.skillName]:hasTag(Skill.Charge)
   end,

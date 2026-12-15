@@ -47,29 +47,58 @@ shendao:addEffect("targetmod", {
 })
 
 shendao:addEffect(fk.DetermineDamageInflicted, {
-  can_refresh = function(self, event, target, player, data)
+  priority = 2,
+  can_trigger = function(self, event, target, player, data)
     return target == player and player:hasSkill(self) and player:getMark("@@yyfy_shendao-lingti") ~= 0
   end,
-  on_refresh = function(self, event, target, player, data)
+  on_cost = Util.TrueFunc,
+  on_use = function(self, event, target, player, data)
     data:preventDamage()
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryPhase)
   end,
 })
 
 shendao:addEffect(fk.PreHpLost, {
-  can_refresh = function(self, event, target, player, data)
+  priority = 2,
+  can_trigger = function(self, event, target, player, data)
     return target == player and player:hasSkill(self) and player:getMark("@@yyfy_shendao-lingti") ~= 0
   end,
-  on_refresh = function(self, event, target, player, data)
+  on_cost = Util.TrueFunc,
+  on_use = function(self, event, target, player, data)
     data:preventHpLost()
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryPhase)
+  end,
+})
+
+shendao:addEffect(fk.BeforeHpChanged, {
+  priority = 2,
+  can_trigger = function(self, event, target, player, data)
+    return target == player and player:hasSkill(self) and player:getMark("@@yyfy_shendao-lingti") ~= 0
+      and (data.reason == "damage" or data.reason == "loseHp")
+  end,
+  on_cost = Util.TrueFunc,
+  on_use = function(self, event, target, player, data)
+    data.num = 0
+    data.shield_lost = 0
+    data.prevented = true
+    data.preventDying = true
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryPhase)
   end,
 })
 
 shendao:addEffect(fk.BeforeMaxHpChanged, {
-  can_refresh = function(self, event, target, player, data)
+  priority = 2,
+  can_trigger = function(self, event, target, player, data)
     return target == player and player:hasSkill(self) and player:getMark("@@yyfy_shendao-lingti") ~= 0
   end,
-  on_refresh = function(self, event, target, player, data)
+  on_cost = Util.TrueFunc,
+  on_use = function(self, event, target, player, data)
     data:preventMaxHpChange()
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryTurn)
+    player:setSkillUseHistory(shendao.name, 0, Player.HistoryPhase)
   end,
 })
 

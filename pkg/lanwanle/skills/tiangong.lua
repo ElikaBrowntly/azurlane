@@ -19,6 +19,7 @@ tiangong:addEffect(fk.TurnStart, {
   anim_type = "offensive",
   can_trigger = function(self, event, target, player, data)
     return player and player:hasSkill(tiangong.name) and
+      Fk.all_card_types["thunder_god_help"] ~= nil and
       #Fk:cloneCard("thunder_god_help"):getAvailableTargets(player) > 0
   end,
   on_use = function(self, event, target, player, data)
@@ -35,6 +36,7 @@ tiangong:addEffect(fk.TurnEnd, {
   anim_type = "control",
   can_trigger = function(self, event, target, player, data)
     return player and player:hasSkill(tiangong.name) and
+      Fk.all_card_types["sharing_risk"] ~= nil and
       #Fk:cloneCard("sharing_risk"):getAvailableTargets(player) > 0
   end,
   on_use = function(self, event, target, player, data)
