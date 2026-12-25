@@ -46,7 +46,18 @@ local desc_yyfy_mahjong = [[
   - 庄家自风为东，闲家自风为西；不能吃，副露只能碰 / 杠对家的舍牌。
   - 半庄共 4 局（东场 2 局 + 南场 2 局），两人各坐两次庄。尾亲庄家胡牌 / 听牌时，未达 30000 点或落后对家则连庄，两项均达成则结算半庄；尾亲流局且庄家未听时检测西入，庄家放铳则结束半庄。
   - 自摸损（可选）：开启时自摸只由对家支付四麻中的一份（如闲家自摸 8000，庄家付 4000）；关闭时对家需支付四麻自摸总额（如 8000），荣和金额不变。
-  - 对决模式暂未实现（选项保留，当前按经典模式运行）。
+  - 对决模式见下节。
+
+  三·六. 二人麻将（对决模式 · 九州双人麻将）
+
+  - 来自《天和街浪子》中由原田克美提出的二人麻将规则。场上只有两名玩家，轮流摸牌；只能自摸、不能荣和，因此没有振听。
+  - 初始每人 50000 点，击飞有效（点数低于 0 立即终局）；终局时剩余供托归点数最高者。半庄共 4 局（东场 2 局 + 南场 2 局）；掷骰定首庄。按漫画规则，非尾亲时只要子家不和牌，亲家就不变（亲家和牌或流局均连庄、本场 +1）；子家自摸才换庄。尾亲的终局判定见下。
+  - 阶段A：正常摸、切、吃、碰、杠（可以吃对家的舍牌；暗杠一定可以，碰后可加杠）。门清（含暗杠）在自己的摸牌后、切牌前询问「立直并宣言听牌 / 宣言听牌 / 默听」；选择立直或宣言听牌后，只能打出一张能保持听牌的牌（其余牌变灰），玩家选哪张就按哪张的听牌进入阶段B；选择默听则正常切牌，不出现限制选牌界面。非门清状态仍在切牌后询问，且只有「宣言听牌 / 默听」两个选项；若非门清状态下所有待牌都无役，则不允许宣言听牌。双方各打满 18 张牌仍无人宣言时，阶段A流局。
+  - 阶段B：宣言者为攻方，对方为守方。守方每次猜两张攻方可能听牌的牌（包括无役的听牌张；猜过的牌不可再猜，猜牌表中会变黑）；只要猜中其中一张，本局流局，攻方亮牌证明听牌，收取 1000 点听牌料；按漫画，亲家不变（连庄、本场 +1）。
+  - 若没猜中，攻方从牌山连摸 5 张：摸到能和的牌可选择自摸、开暗杠/加杠，或扣下不公布继续摸；摸到不能和但能开杠的牌可选择开杠，否则必须亮出。开杠后从岭上补一张并翻杠宝牌（岭上牌不计入这 5 张）。5 张内没有和牌则守方再次猜两张，如此循环，直到攻方自摸、守方猜中或牌山摸尽。牌山摸尽时攻方亮牌并收 1000 点听牌料。
+  - 阶段A中若双方都默听而流局，双方均不支付罚符；只一方听牌时，未听者支付 1000 点听牌料。
+  - 尾亲结束时：庄家未和牌且未作为听牌者（被闲家自摸、阶段B猜中、荒牌等）则直接终局结算；庄家听牌（仍在阶段A，或作为攻方进入阶段B并亮牌）或庄家和牌时，比较庄闲点数：庄家点数不高于闲家则连庄，否则终局结算。
+  - 对决模式下，立直、宝牌、里宝牌均照常启用；阶段A允许吃对家的舍牌；自摸由对家支付四麻自摸的总额（不受经典模式"自摸损"选项影响）。
 
   四. 役与番（计分与雀魂一致）
 
@@ -60,16 +71,32 @@ local W = require "ui_emu.preferences"
 local RULES = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_rules"
 
 -- 按键：4 人用"游戏规则"三预设；3 人不可选（整项隐藏，回退雀魂规则）；
--- 2 人用"经典模式 / 对决模式"（对决暂未实现，先按经典运行），并可开关"自摸损"。
+-- 2 人用"经典模式 / 对决模式"（对决模式为九州双人麻将），经典模式并可开关"自摸损"。
 local function applyRoomRules(room)
   local n = #room.players
   if n == 2 then
     RULES.applyPreset("yyfy_mj_rule_jousou")
     RULES.twoPlayerMode = true
-    -- 对决模式暂未实现：选项保留，实际仍按经典模式规则运行
     RULES.duelMode = room:getSettings("yyfy_mj_rule_preset_2p") == "yyfy_mj_rule_duel"
     local wear = room:getSettings("yyfy_mj_self_wear")
     RULES.selfWear = (wear == nil) and true or (wear and true or false)
+    if RULES.duelMode then
+      RULES.selfWear = false
+      RULES.tobi = true
+      RULES.duelAllowRiichi = true
+      RULES.duelAllowChi = true
+      RULES.duelDraws = 5
+      RULES.duelPenalty = 1000
+      RULES.duelStartScore = 50000
+      RULES.duelTurns = 18
+      RULES.seiu = false
+      RULES.nineTerminals = false
+      RULES.nagashiMangan = false
+      RULES.fourWindAbort = false
+      RULES.fourRiichiAbort = false
+      RULES.fourKanAbort = false
+      RULES.fiveKanAbort = false
+    end
   elseif n == 3 then
     RULES.applyPreset("yyfy_mj_rule_jousou")
     RULES.twoPlayerMode = false
@@ -261,7 +288,7 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
       model = { "yyfy_mj_rule_jousou", "yyfy_mj_rule_ml", "yyfy_mj_rule_a1" },
       visible = function(settings) return settings.playerNum == 4 end,
     },
-    -- 2 人：经典模式 / 对决模式（对决暂未实现，先按经典运行）
+    -- 2 人：经典模式 / 对决模式（九州双人麻将）
     W.ComboRow {
       _settingsKey = "yyfy_mj_rule_preset_2p",
       title = "yyfy_mj_rule_preset",
@@ -389,6 +416,31 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_riichi_discard_prompt"] = "立直宣言：请选择要打出的牌（之后不可改听）",
   ["#yyfy_mj_act_prompt"] = "请选择操作",
   ["#yyfy_mj_kita_prompt"] = "手中持有北，是否拔北（从岭上补一张）？",
+
+  ["yyfy_mj_duel_guess"] = "猜牌",
+  ["yyfy_mj_duel_declare_riichi"] = "立直并宣言听牌",
+  ["yyfy_mj_duel_declare_tenpai"] = "宣言听牌",
+  ["yyfy_mj_duel_declare_no"] = "默听（不宣言）",
+  ["yyfy_mj_duel_tsumo"] = "自摸和牌",
+  ["yyfy_mj_duel_decline"] = "扣下继续",
+  ["yyfy_mj_duel_kan_closed"] = "暗杠",
+  ["yyfy_mj_duel_kan_added"] = "加杠",
+  ["yyfy_mj_duel_reveal"] = "亮出",
+  ["#yyfy_mj_duel_declare_prompt"] = "听牌了：是否宣言听牌？（宣言后不可改听，立刻进入阶段B）",
+  ["#yyfy_mj_duel_declare_pre_prompt"] = "可以立直或宣言听牌：选择后请打出一张能保持听牌的牌；也可以默听。",
+  ["#yyfy_mj_duel_declare_pre_no_riichi_prompt"] = "可以宣言听牌：选择后请打出一张能保持听牌的牌；也可以默听。",
+  ["#yyfy_mj_duel_declare_discard_prompt"] = "宣言听牌：请选择要打出的牌（之后不可改听）",
+  ["#yyfy_mj_duel_declare_tenpai"] = "%arg 宣言听牌！",
+  ["#yyfy_mj_duel_guess_prompt"] = "请猜测两张对手可能听牌的牌（已猜过的牌不可再选）",
+  ["#yyfy_mj_duel_guess_hit"] = "%arg 猜中 %arg2！",
+  ["#yyfy_mj_duel_guess_miss"] = "%arg 猜 %arg2 未中，%arg3 开始连续摸牌",
+  ["#yyfy_mj_duel_wait_reveal"] = "%arg 听牌：%arg2",
+  ["#yyfy_mj_duel_penalty"] = "%arg 听牌成立，收取 %arg2 点听牌料",
+  ["#yyfy_mj_duel_exhaustive"] = "阶段B牌山摸尽，本局流局",
+  ["#yyfy_mj_duel_reveal"] = "%arg 亮出 %arg2",
+  ["#yyfy_mj_duel_tsumo_prompt"] = "摸到和牌：是否自摸？也可以扣下不公布继续摸",
+  ["#yyfy_mj_duel_tsumo_kan_prompt"] = "摸到和牌且可以开杠：是否自摸？也可以开杠或扣下继续",
+  ["#yyfy_mj_duel_kan_prompt"] = "摸到可以开杠的牌：是否开杠？不开杠则亮出",
 
   ["yyfy_mj_dora"] = "宝牌",
   ["yyfy_mj_ura"] = "里宝牌",

@@ -46,6 +46,7 @@ local function activePlayers(state)
 end
 
 local function startPointsOf(state)
+  if RULES.duelMode then return RULES.duelStartScore or 50000 end
   return isSanma(state) and (RULES.sanmaStartScore or 35000) or (RULES.startScore or 25000)
 end
 
@@ -1045,6 +1046,28 @@ local function roundWindOf(round, playerCount)
   return 27 + math.min(field, 3)
 end
 
+-- 自风：庄=東。二人对决按对家坐法固定为庄东、闲西；其余按座次回绕（三麻无北）。
+local function selfWindOf(state, p)
+  if RULES.duelMode and state.player_count == 2 then
+    return (p == state.dealer) and 27 or 30
+  end
+  local dealerIdx, selfIdx = 1, 1
+  for i, q in ipairs(state.players) do
+    if q == state.dealer then dealerIdx = i end
+    if q == p then selfIdx = i end
+  end
+  local seatN = #state.players
+  return 27 + (selfIdx - dealerIdx + seatN) % seatN
+end
+
+-- 门前清：暗杠不破门清；明杠 / 加杠 / 吃 / 碰均破门清
+local function isMenzenMelds(melds)
+  for _, m in ipairs(melds or {}) do
+    if m.type ~= "kan_closed" then return false end
+  end
+  return true
+end
+
 --------------------------------------------------------------------------
 -- 役种评估
 --------------------------------------------------------------------------
@@ -1162,14 +1185,7 @@ local function computeFu(state, p, info, form, waitType, winGroup)
   end
   local fu = 20
   local roundWind = roundWindOf(state.round, state.player_count)
-  local dealerIdx, selfIdx = 1, 1
-  for i, q in ipairs(state.players) do
-    if q == state.dealer then dealerIdx = i end
-    if q == p then selfIdx = i end
-  end
-  -- 自风随人数回绕：三麻只有东南西，北不是任何人的自风
-  local seatN = #state.players
-  local selfWind = 27 + (selfIdx - dealerIdx + seatN) % seatN
+  local selfWind = selfWindOf(state, p)
   local pr = form.pair
   if pr == 31 or pr == 32 or pr == 33 then fu = fu + 2 end
   -- 连风雀头（场风与自风相同，如东场庄家的东雀头）：按开关 2 符或 4 符
@@ -1267,17 +1283,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
 
   -- 场风 / 自风（平和雀头判定与役牌判定都需用到）
   local roundWind = roundWindOf(state.round, state.player_count) -- 东场 / 南场 / 西场 / 北场
-  local dealerIdx = 1
-  for i, q in ipairs(state.players) do
-    if q == state.dealer then dealerIdx = i break end
-  end
-  local selfIdx = 1
-  for i, q in ipairs(state.players) do
-    if q == p then selfIdx = i break end
-  end
-  -- 自风：庄=東，逆时针依次南西北；三麻只有东南西，北不是任何人的自风
-  local seatN = #state.players
-  local selfWind = 27 + (selfIdx - dealerIdx + seatN) % seatN
+  local selfWind = selfWindOf(state, p)
 
   -- 全牌类型（手牌 + 副露；荣时弃牌已并入 tiles），供字一色等全局判定使用
   local all = table.simpleClone(tiles)
@@ -1379,16 +1385,16 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   if form and form.seven then
     -- 七对子（七对子必然门前清，可叠加门前清自摸）
     addYaku("yyfy_yaku_chiitoi", 2)
-    if info.tsumo and #melds == 0 then
+    if info.tsumo and isMenzenMelds(melds) then
       addYaku("yyfy_yaku_tsumo", 1)
     end
   elseif form then
     -- 门前清自摸
-    if info.tsumo and #melds == 0 then
+    if info.tsumo and isMenzenMelds(melds) then
       addYaku("yyfy_yaku_tsumo", 1)
     end
     -- 平和：门前清、四面子全顺子、雀头非役牌（三元牌/场风/自风）、胡牌张为两面听
-    if #melds == 0 and waitType == "ryanmen" and isPinfuForm(form, roundWind, selfWind) then
+    if isMenzenMelds(melds) and waitType == "ryanmen" and isPinfuForm(form, roundWind, selfWind) then
       addYaku("yyfy_yaku_pinhu", 1)
     end
     -- 役牌（白发中 + 场风 + 自风）
@@ -1477,7 +1483,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
       addYaku("yyfy_yaku_sanankou", 2)
     end
     -- 一杯口 / 二杯口（门前清）
-    if #melds == 0 then
+    if isMenzenMelds(melds) then
       local dup = 0
       for _, c in pairs(seqCounts) do
         if c == 2 then dup = dup + 1 end
@@ -1497,7 +1503,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   for _, t in ipairs(all) do
     if isYaochu(t) then tanyao = false break end
   end
-  if tanyao and (RULES.kuitan or #melds == 0) then
+  if tanyao and (RULES.kuitan or isMenzenMelds(melds)) then
     addYaku("yyfy_yaku_tanyao", 1)
   end
   -- 混一色 / 清一色
@@ -1763,6 +1769,27 @@ end
 
 -- 转移点数并更新标记；若有玩家点数归零则击飞并结束游戏。
 -- 返回 false 表示游戏已结束。
+-- 对决模式终局时，剩余供托归点数最高者
+function M.AwardKyotakuToTop(room, state)
+  if not RULES.duelMode or (state.kyotaku or 0) <= 0 then return end
+  local top
+  for _, p in ipairs(activePlayers(state)) do
+    if not top then
+      top = p
+    else
+      local pp, tp = state.points[p.id] or 0, state.points[top.id] or 0
+      if pp > tp or (pp == tp and (state.wind_order[p.id] or 99) < (state.wind_order[top.id] or 99)) then
+        top = p
+      end
+    end
+  end
+  if top then
+    state.points[top.id] = (state.points[top.id] or 0) + state.kyotaku
+    room:setPlayerMark(top, "@yyfy_mj_points", state.points[top.id])
+    state.kyotaku = 0
+  end
+end
+
 function M.Transfer(room, state, payments)
   for pid, delta in pairs(payments) do
     state.points[pid] = (state.points[pid] or 0) + delta
@@ -1775,6 +1802,7 @@ function M.Transfer(room, state, payments)
       room:sendLog{ type = "#yyfy_mj_fly", arg = p._splayer:getScreenName(), toast = true }
       room:delay(2000)
       -- 击飞终局：被击飞者（点数为负）一律判负；其余按点数取前两位获胜
+      M.AwardKyotakuToTop(room, state)
       room:gameOver(M.WinnersByPoints(state))
       return false
     end
@@ -2200,7 +2228,7 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
       -- 人和：第一巡轮到自己摸牌前、全场无人副露时荣和
       local renhou = RULES.renhou and state.no_meld and p ~= state.dealer
         and state.first_draw[p.id] and #(state.discards[p.id] or {}) == 0
-      if M.CanWin(tiles14, state.melds[p.id]) and not M.Furiten(state, p, waits)
+      if not RULES.duelMode and M.CanWin(tiles14, state.melds[p.id]) and not M.Furiten(state, p, waits)
         and M.CanSettle(state, p, {
           tsumo = false, houtei = houtei, winTile = dType, renhou = renhou,
           riichiDiscard = state.last_discard_riichi, afterKan = state.last_discard_after_kan,
@@ -2216,8 +2244,10 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
       if canMeld and countType(handTypes(p), dType) >= 2 then
         table.insert(acts, "yyfy_mj_pon")
       end
-      -- 吃（仅下家；三麻与二人没有吃）
-      if canMeld and (state.player_count or #state.players) >= 4 and p == nextP then
+      -- 吃（四麻仅下家；三麻没有吃；对决模式允许吃对家的舍牌）
+      local allowChi = (state.player_count or #state.players) >= 4
+        or (RULES.duelMode and RULES.duelAllowChi)
+      if canMeld and allowChi and p == nextP then
         local combos = M.GetChiCombos(handTypes(p), dType)
         if #combos > 0 then
           table.insert(acts, "yyfy_mj_chi")
@@ -2706,6 +2736,396 @@ function M.TryKitaLoop(room, state, p)
   end
 end
 
+-- 对决模式：打出一张牌后，若手牌仍为听牌，询问是否宣言听牌（可同时立直）
+function M.DuelTryDeclare(room, state, p)
+  if not RULES.duelMode or state.duel_declared or state.riichi[p.id] then return false end
+  -- 门清在摸牌后、切牌前已经询问过，切牌后不再询问
+  if isMenzenMelds(state.melds[p.id]) then return false end
+  local waits = M.GetWaits(handTypes(p), state.melds[p.id])
+  if next(waits) == nil then return false end
+  local hasYakuWait = false
+  if isMenzenMelds(state.melds[p.id]) then
+    -- 门前清：阶段B只能自摸，门前清自摸和本身即为起胡役
+    hasYakuWait = true
+  else
+    for t in pairs(waits) do
+      if M.CanSettle(state, p, { tsumo = true, winTile = t }, t) then
+        hasYakuWait = true
+        break
+      end
+    end
+  end
+  local enoughPoints = (not RULES.tobi) or state.points[p.id] >= 1000
+  local canRiichi = isMenzenMelds(state.melds[p.id]) and enoughPoints and RULES.duelAllowRiichi
+  if not canRiichi and not hasYakuWait then return false end
+  local declareRiichi, declareTenpai = false, false
+  if p.id > 0 then
+    local choices = {}
+    if canRiichi then table.insert(choices, "yyfy_mj_duel_declare_riichi") end
+    if hasYakuWait then table.insert(choices, "yyfy_mj_duel_declare_tenpai") end
+    table.insert(choices, "yyfy_mj_duel_declare_no")
+    local choice = room:askToChoice(p, {
+      choices = choices,
+      skill_name = "yyfy_mj_riichi",
+      prompt = "#yyfy_mj_duel_declare_prompt",
+      cancelable = false,
+    })
+    declareRiichi = (choice == "yyfy_mj_duel_declare_riichi")
+    declareTenpai = (choice == "yyfy_mj_duel_declare_tenpai")
+  else
+    declareTenpai = hasYakuWait
+  end
+  if declareRiichi and not canRiichi then declareRiichi = false end
+  if declareTenpai and not hasYakuWait then declareTenpai = false end
+  if not declareRiichi and not declareTenpai then return false end
+
+  state.duel_declared = true
+  state.duel_waits[p.id] = waits
+  if declareRiichi then
+    state.points[p.id] = state.points[p.id] - 1000
+    state.kyotaku = (state.kyotaku or 0) + 1000
+    state.riichi[p.id] = true
+    state.ippatsu[p.id] = 1
+    if state.no_meld and #(state.discards[p.id] or {}) == 1 then
+      state.double_riichi[p.id] = true
+    end
+    room:setPlayerMark(p, "@yyfy_mj_points", state.points[p.id])
+    room:setPlayerMark(p, "@yyfy_mj_riichi", "")
+    state.riichi_waits[p.id] = waits
+    state.last_discard_riichi = true
+    local text = Fk:translate("yyfy_mj_status_riichi") .. " " .. waitsText(waits)
+    room:setPlayerProperty(p, "handAreaOverlay", text)
+    if state.double_riichi[p.id] then
+      room:broadcastPlaySound("./packages/hidden-clouds/audio/skill/yyfy_mj_daburu_riichi")
+    else
+      p:broadcastSkillInvoke("yyfy_mj_riichi")
+    end
+    room:sendLog{ type = "#yyfy_mj_riichi_log", arg = p._splayer:getScreenName(), toast = true }
+  else
+    room:sendLog{ type = "#yyfy_mj_duel_declare_tenpai", arg = p._splayer:getScreenName(), toast = true }
+  end
+  return true
+end
+
+-- 门清在摸牌后、切牌前询问立直 / 宣言听牌 / 默听；具体打哪张在选牌界面决定
+function M.DuelPreDeclare(room, state, p)
+  if not RULES.duelMode or p.id <= 0 or state.riichi[p.id] or state.duel_declared
+    or state.duel_pending_declare then
+    return false
+  end
+  if not isMenzenMelds(state.melds[p.id]) then return false end
+  local discardables = M.RiichiDiscardables(handTypes(p), state.melds[p.id])
+  if next(discardables) == nil then return false end
+  local enoughPoints = (not RULES.tobi) or state.points[p.id] >= 1000
+  local canRiichi = enoughPoints and RULES.duelAllowRiichi
+  local choices = {}
+  if canRiichi then table.insert(choices, "yyfy_mj_duel_declare_riichi") end
+  table.insert(choices, "yyfy_mj_duel_declare_tenpai")
+  table.insert(choices, "yyfy_mj_duel_declare_no")
+  local choice = room:askToChoice(p, {
+    choices = choices,
+    skill_name = "yyfy_mj_riichi",
+    prompt = canRiichi and "#yyfy_mj_duel_declare_pre_prompt" or "#yyfy_mj_duel_declare_pre_no_riichi_prompt",
+    cancelable = false,
+  })
+  if choice == "yyfy_mj_duel_declare_riichi" then
+    state.riichi_discardables = discardables
+    state.duel_pending_declare = "riichi"
+    return true
+  elseif choice == "yyfy_mj_duel_declare_tenpai" then
+    state.riichi_discardables = discardables
+    state.duel_pending_declare = "tenpai"
+    return true
+  end
+  state.riichi_discardables = nil
+  state.duel_pending_declare = nil
+  return false
+end
+
+-- 对决模式阶段B：守方猜两张，未猜中则攻方连摸 duelDraws 张；
+-- 返回 "win" / "exhaustive" / "ended"
+function M.PlayDuelPhaseB(room, state, attacker, defender)
+  local skill_name = state.skill_name
+  if state.lastDiscard then
+    local prevId = state.lastDiscard.id
+    if prevId and room:getCardArea(prevId) == Card.Processing then
+      local owner = state.lastDiscard.player
+      if owner then
+        room:moveCardTo(prevId, Card.PlayerSpecial, owner, fk.ReasonJustMove, skill_name, "yyfy_mj_discard", true, owner)
+      end
+    end
+    state.lastDiscard = nil
+  end
+
+  local waits = state.duel_waits[attacker.id] or {}
+
+  local function finishB()
+    state.round_draw = true
+    state.abortive_draw = false
+    state.lastWinner = nil
+    state.duel_phase = "A"
+    room:showCards(attacker:getCardIds("h"), attacker)
+    room:sendLog{ type = "#yyfy_mj_duel_wait_reveal", arg = attacker._splayer:getScreenName(), arg2 = waitsText(waits), toast = true }
+    local penalty = RULES.duelPenalty or 1000
+    local payments = {}
+    payments[defender.id] = -penalty
+    payments[attacker.id] = penalty
+    if not M.Transfer(room, state, payments) then return "ended" end
+    state.dealer_tenpai = (state.dealer == attacker)
+    state.renchan_dealer = state.dealer_tenpai
+    room:sendLog{ type = "#yyfy_mj_duel_penalty", arg = attacker._splayer:getScreenName(), arg2 = penalty, toast = true }
+    room:delay(1200)
+    return "exhaustive"
+  end
+
+  local function sameWaitSet(a, b)
+    for k in pairs(a) do if not b[k] then return false end end
+    for k in pairs(b) do if not a[k] then return false end end
+    return true
+  end
+
+  local function kanInfoFor(t)
+    if state.kan_count >= 4 then return nil end
+    local hand = handTypes(attacker)
+    local handIds = attacker:getCardIds("h")
+    local ids = {}
+    for _, id in ipairs(handIds) do
+      if cardTypeOf(id) == t then table.insert(ids, id) end
+    end
+    local melds = state.melds[attacker.id] or {}
+    local base = state.duel_waits[attacker.id] or {}
+    if #ids >= 4 and #melds < 4 then
+      local rest = {}
+      local removed = 0
+      for _, ty in ipairs(hand) do
+        if ty == t and removed < 4 then removed = removed + 1 else table.insert(rest, ty) end
+      end
+      local nm = {}
+      for _, m in ipairs(melds) do table.insert(nm, m) end
+      table.insert(nm, { type = "kan_closed", tiles = { t, t, t, t }, concealed = true })
+      if sameWaitSet(M.GetWaits(rest, nm), base) then
+        return { kind = "kan_closed", label = "yyfy_mj_duel_kan_closed", ids = ids }
+      end
+    end
+    for idx, m in ipairs(melds) do
+      if m.type == "pon" and m.tiles and m.tiles[1] == t and #ids >= 1 then
+        local rest = {}
+        local removed = false
+        for _, ty in ipairs(hand) do
+          if ty == t and not removed then removed = true else table.insert(rest, ty) end
+        end
+        local nm = {}
+        for i, mm in ipairs(melds) do
+          if i == idx then
+            local nt = {}
+            for _, tt in ipairs(mm.tiles) do table.insert(nt, tt) end
+            table.insert(nt, t)
+            table.insert(nm, { type = "kan_added", tiles = nt, cards = mm.cards, concealed = false })
+          else
+            table.insert(nm, mm)
+          end
+        end
+        if sameWaitSet(M.GetWaits(rest, nm), base) then
+          return { kind = "kan_added", label = "yyfy_mj_duel_kan_added", ids = { ids[1] }, meld = m }
+        end
+      end
+    end
+    return nil
+  end
+
+  local function performKan(kan, t)
+    local melds = state.melds[attacker.id] or {}
+    if kan.kind == "kan_closed" then
+      room:moveCardTo(kan.ids, Card.PlayerSpecial, attacker, fk.ReasonJustMove, skill_name, "yyfy_mj_meld", true, attacker)
+      table.insert(melds, { type = "kan_closed", tiles = { t, t, t, t }, cards = kan.ids, concealed = true })
+      M.OnKan(room, state, attacker, "暗杠", t, false)
+    else
+      local m = kan.meld
+      room:moveCardTo(kan.ids[1], Card.PlayerSpecial, attacker, fk.ReasonJustMove, skill_name, "yyfy_mj_meld", true, attacker)
+      m.type = "kan_added"
+      table.insert(m.tiles, t)
+      m.cards = m.cards or {}
+      table.insert(m.cards, kan.ids[1])
+      M.OnKan(room, state, attacker, "加杠", t, false)
+    end
+  end
+
+  local handleDrawn
+  handleDrawn = function(id, t, isRinshan)
+    -- 让玩家看清摸到的牌再处理：和牌询问 / 开杠询问 / 亮出 / 扣下
+    room:delay(700)
+    local winInfo = {
+      tsumo = true,
+      winTile = t,
+      haitei = (not isRinshan) and (#state.live == 0),
+      rinshan = isRinshan,
+    }
+    local canWin = waits[t] and M.CanSettle(state, attacker, winInfo)
+    local kan = kanInfoFor(t)
+    local doWin, doKan = false, false
+    if attacker.id > 0 then
+      local choices = {}
+      if canWin then table.insert(choices, "yyfy_mj_duel_tsumo") end
+      if kan then table.insert(choices, kan.label) end
+      if canWin then
+        table.insert(choices, "yyfy_mj_duel_decline")
+      elseif kan then
+        table.insert(choices, "yyfy_mj_duel_reveal")
+      end
+      if #choices > 0 then
+        local prompt
+        if canWin then
+          prompt = kan and "#yyfy_mj_duel_tsumo_kan_prompt" or "#yyfy_mj_duel_tsumo_prompt"
+        else
+          prompt = "#yyfy_mj_duel_kan_prompt"
+        end
+        local pick = room:askToChoice(attacker, {
+          choices = choices,
+          skill_name = canWin and "yyfy_mj_tsumo" or "yyfy_mj_kan",
+          prompt = prompt,
+          cancelable = false,
+        })
+        doWin = canWin and pick == "yyfy_mj_duel_tsumo"
+        doKan = kan ~= nil and pick == kan.label
+      end
+    else
+      if canWin then
+        doWin = true
+      elseif kan then
+        doKan = true
+      end
+    end
+
+    if doKan then
+      clearNewDrawMark(room, state, attacker)
+      state.last_drawn[attacker.id] = nil
+      state.ippatsu[attacker.id] = nil
+      performKan(kan, t)
+      local rid = state.new_draw_id[attacker.id]
+      if not rid then
+        room:sendLog{ type = "#yyfy_mj_duel_exhaustive", arg = attacker._splayer:getScreenName(), toast = true }
+        return finishB()
+      end
+      return handleDrawn(rid, state.last_drawn[attacker.id], true)
+    end
+    if doWin then
+      if not M.SettleWin(room, state, attacker, winInfo) then return "ended" end
+      state.lastWinner = attacker
+      return "win"
+    end
+
+    clearNewDrawMark(room, state, attacker)
+    state.last_drawn[attacker.id] = nil
+    state.ippatsu[attacker.id] = nil
+    if isRinshan then state.rinshan_pending = false end
+    if canWin then
+      room:moveCardTo(id, Card.DrawPile, nil, fk.ReasonJustMove, skill_name, nil, false)
+      table.insert(state.duel_hidden, t)
+      room:doBroadcastNotify("ShowToast", "已扣下 " .. Fk:translate(TYPE_TO_NAME[t]) .. "，继续自摸", { attacker })
+      room:delay(700)
+    else
+      room:moveCardTo(id, Card.PlayerSpecial, attacker, fk.ReasonDiscard, skill_name, "yyfy_mj_discard", true, attacker)
+      table.insert(state.discards[attacker.id], t)
+      room:sendLog{ type = "#yyfy_mj_duel_reveal", arg = attacker._splayer:getScreenName(), arg2 = Fk:translate(TYPE_TO_NAME[t]), toast = true }
+      room:delay(700)
+    end
+    if #state.live == 0 then
+      room:sendLog{ type = "#yyfy_mj_duel_exhaustive", arg = attacker._splayer:getScreenName(), toast = true }
+      return finishB()
+    end
+    return "continue"
+  end
+
+  while true do
+    local avail = 0
+    for t = 0, 33 do
+      if not state.duel_guessed[t] then avail = avail + 1 end
+    end
+    if avail == 0 then
+      room:sendLog{ type = "#yyfy_mj_duel_exhaustive", arg = attacker._splayer:getScreenName(), toast = true }
+      return finishB()
+    end
+
+    local choices = {}
+    if defender.id > 0 then
+      local tiles, guessedNames = {}, {}
+      for t = 0, 33 do
+        table.insert(tiles, TYPE_TO_NAME[t])
+        if state.duel_guessed[t] then table.insert(guessedNames, TYPE_TO_NAME[t]) end
+      end
+      local result = room:askToCustomDialog(defender, {
+        skill_name = "yyfy_mj_duel_guess",
+        component = {
+          url = "packages/hidden-clouds/qml/YyfyMahjongGuessBox.qml",
+          model = {
+            url = "packages/hidden-clouds/qml/models/YyfyMahjongGuessModel.qml",
+            prop = {
+              tiles = tiles,
+              guessed = guessedNames,
+              prompt = "#yyfy_mj_duel_guess_prompt",
+            },
+          },
+        },
+      })
+      if type(result) == "table" then
+        local list = result.choices
+        if type(list) ~= "table" then list = result end
+        if type(list) == "table" then
+          for _, nm in ipairs(list) do
+            local t = NAME_TO_TYPE[nm]
+            if t and not state.duel_guessed[t] and not table.contains(choices, t) then
+              table.insert(choices, t)
+            end
+          end
+        end
+      end
+    end
+    if #choices == 0 then
+      local pool = {}
+      for t = 0, 33 do if not state.duel_guessed[t] then table.insert(pool, t) end end
+      for _ = 1, math.min(2, #pool) do
+        local i = math.random(#pool)
+        table.insert(choices, table.remove(pool, i))
+      end
+    end
+    if #choices > 2 then
+      for i = #choices, 3, -1 do table.remove(choices, i) end
+    end
+    for _, t in ipairs(choices) do state.duel_guessed[t] = true end
+
+    local hit = false
+    for _, t in ipairs(choices) do if waits[t] then hit = true break end end
+    local names = {}
+    for _, t in ipairs(choices) do table.insert(names, Fk:translate(TYPE_TO_NAME[t])) end
+    if hit then
+      room:sendLog{ type = "#yyfy_mj_duel_guess_hit", arg = defender._splayer:getScreenName(), arg2 = table.concat(names, "、"), toast = true }
+      room:delay(600)
+      return finishB()
+    end
+    room:sendLog{ type = "#yyfy_mj_duel_guess_miss", arg = defender._splayer:getScreenName(), arg2 = table.concat(names, "、"), arg3 = RULES.duelDraws or 5, toast = true }
+    room:delay(400)
+
+    local draws = RULES.duelDraws or 5
+    for _ = 1, draws do
+      if #state.live == 0 then
+        room:sendLog{ type = "#yyfy_mj_duel_exhaustive", arg = attacker._splayer:getScreenName(), toast = true }
+        return finishB()
+      end
+      local id = table.remove(state.live, 1)
+      room:moveCardTo(id, Card.PlayerHand, attacker, fk.ReasonJustMove, skill_name, nil, false, attacker)
+      local t = cardTypeOf(id)
+      state.last_drawn[attacker.id] = t
+      state.new_draw_id[attacker.id] = id
+      if state.ippatsu[attacker.id] == 1 then state.ippatsu[attacker.id] = 2 end
+      sortHandByMahjong(room, attacker)
+      if attacker.id > 0 then markNewDraw(room, state, attacker) end
+      refreshDoraMarks(room, state, attacker)
+      local res = handleDrawn(id, t, false)
+      if res ~= "continue" then return res end
+    end
+  end
+end
+
 -- 打一整局，返回 "win" / "exhaustive" / nil（游戏已结束）
 function M.PlayRound(room, state)
   local players = state.players
@@ -2731,6 +3151,26 @@ function M.PlayRound(room, state)
   local canKita = true
 
   while true do
+    if RULES.duelMode then
+      state.duel_declared = false
+      state.riichi_discardables = nil
+      state.duel_pending_declare = nil
+      if needDraw then
+        local turns = RULES.duelTurns or 0
+        if turns > 0 then
+          local allDiscarded = true
+          for _, p in ipairs(activePlayers(state)) do
+            if #(state.discards[p.id] or {}) < turns then
+              allDiscarded = false
+              break
+            end
+          end
+          if allDiscarded then
+            return M.DoExhaustive(room, state)
+          end
+        end
+      end
+    end
     -- 摸牌（正常轮次）
     if needDraw then
       local r = doTurnDraw(room, state, turn, false)
@@ -2777,7 +3217,9 @@ function M.PlayRound(room, state)
       local tailTurn = #state.live < activeN
       state.riichi_discardables = nil
       local enoughPoints = (not RULES.tobi) or state.points[turn.id] >= 1000
-      if #state.melds[turn.id] == 0 and enoughPoints
+      if RULES.duelMode then
+        M.DuelPreDeclare(room, state, turn)
+      elseif isMenzenMelds(state.melds[turn.id]) and enoughPoints
         and (RULES.tailRiichi or not tailTurn) then
         local discardables = M.RiichiDiscardables(handTypes(turn), state.melds[turn.id])
         if next(discardables) ~= nil then
@@ -2830,8 +3272,8 @@ function M.PlayRound(room, state)
             local tName = choice:split("::")[2]
             local t = NAME_TO_TYPE[tName]
             if isAdd then
-              -- 抢杠检查（可能多家抢杠）
-              local robbers = M.CheckChankan(room, state, turn, t)
+              -- 抢杠检查（可能多家抢杠；对决模式只能自摸，无抢杠）
+              local robbers = (not RULES.duelMode) and M.CheckChankan(room, state, turn, t) or {}
               if #robbers >= 3 and not RULES.atamahane and RULES.tripleRonAbort then
                 return M.DoAbortiveDraw(room, state, "#yyfy_mj_triple_ron")
               end
@@ -2857,8 +3299,8 @@ function M.PlayRound(room, state)
               end
               M.OnKan(room, state, turn, "加杠", t, not RULES.kanDoraImmediate)
             else
-              -- 暗杠：国士抢杠开启时，先检查他家能否以国士无双抢暗杠
-              if RULES.kokushiChankan then
+              -- 暗杠：国士抢杠开启时，先检查他家能否以国士无双抢暗杠（对决模式无荣和，跳过）
+              if RULES.kokushiChankan and not RULES.duelMode then
                 local robbers = M.CheckKokushiAnkan(room, state, turn, t)
                 if #robbers > 0 then
                   local ok = true
@@ -2883,6 +3325,17 @@ function M.PlayRound(room, state)
       end
     end
 
+    -- 人机门清：摸牌后、切牌前决定是否宣言听牌
+    if RULES.duelMode and turn.id < 0 and not state.riichi[turn.id]
+      and isMenzenMelds(state.melds[turn.id]) then
+      local discardables = M.RiichiDiscardables(handTypes(turn), state.melds[turn.id])
+      if next(discardables) ~= nil then
+        state.riichi_discardables = discardables
+        state.duel_pending_declare = "tenpai"
+        state.duel_declared = true
+      end
+    end
+
     if actKan then
       -- 第五次杠：开杠已通过（加杠的抢杠检查已在上方完成），立即流局，不再摸岭上
       if RULES.fiveKanAbort and state.kan_count >= 5 then
@@ -2903,6 +3356,11 @@ function M.PlayRound(room, state)
       if RULES.fourKanAbort and state.kan_count == 4 then
         state.kan_discard_pending = true
       end
+    end
+
+    -- 门清开杠后补摸的岭上牌，同样在切牌前询问宣言
+    if actKan and RULES.duelMode and turn.id > 0 and not state.riichi[turn.id] then
+      M.DuelPreDeclare(room, state, turn)
     end
 
     -- 出牌前把手牌按麻将序重排，并标记本轮新摸的牌（"新摸"仅摸牌者本人可见）
@@ -2935,7 +3393,8 @@ function M.PlayRound(room, state)
           for _, id in ipairs(turn:getCardIds("h")) do
             if state.riichi_discardables[cardTypeOf(id)] then table.insert(allowedIds, id) end
           end
-          params.prompt = "#yyfy_mj_riichi_discard_prompt"
+          params.prompt = (RULES.duelMode and state.duel_pending_declare == "tenpai")
+            and "#yyfy_mj_duel_declare_discard_prompt" or "#yyfy_mj_riichi_discard_prompt"
           params.pattern = ".|.|.|.|.|.|" .. table.concat(allowedIds, ",")
         elseif forbid then
           -- 喰い替え：本巡不可打出与所鸣牌同型/可滑移之牌，仅列出手牌中允许打出的牌
@@ -2957,28 +3416,36 @@ function M.PlayRound(room, state)
           { "@yyfy_mj_status", buildRiichiHint(state, turn, state.riichi_discardables) }, { turn })
         local result = room:askToCards(turn, buildDiscardAsk(true))
         if type(result) == "table" and result[1] then
-          -- 确认立直：此时才扣点、置立直标记
-          state.points[turn.id] = state.points[turn.id] - 1000
-          state.kyotaku = (state.kyotaku or 0) + 1000
-          state.riichi[turn.id] = true
-          state.ippatsu[turn.id] = 1
-          -- 两立直：第一巡、无人鸣牌且自身尚未出牌时立直
-          if state.no_meld and #(state.discards[turn.id] or {}) == 0 then
-            state.double_riichi[turn.id] = true
-          end
-          room:setPlayerMark(turn, "@yyfy_mj_points", state.points[turn.id])
-          room:setPlayerMark(turn, "@yyfy_mj_riichi", "")
-          -- 立直语音：两立直单独播放（无对应技能，用 broadcastPlaySound），其余走技能语音
-          if state.double_riichi[turn.id] then
-            room:broadcastPlaySound("./packages/hidden-clouds/audio/skill/yyfy_mj_daburu_riichi")
+          local duelPending = RULES.duelMode and state.duel_pending_declare
+          if not RULES.duelMode or duelPending == "riichi" then
+            -- 确认立直：此时才扣点、置立直标记
+            state.points[turn.id] = state.points[turn.id] - 1000
+            state.kyotaku = (state.kyotaku or 0) + 1000
+            state.riichi[turn.id] = true
+            state.ippatsu[turn.id] = 1
+            -- 两立直：第一巡、无人鸣牌且自身尚未出牌时立直
+            if state.no_meld and #(state.discards[turn.id] or {}) == 0 then
+              state.double_riichi[turn.id] = true
+            end
+            room:setPlayerMark(turn, "@yyfy_mj_points", state.points[turn.id])
+            room:setPlayerMark(turn, "@yyfy_mj_riichi", "")
+            -- 立直语音：两立直单独播放（无对应技能，用 broadcastPlaySound），其余走技能语音
+            if state.double_riichi[turn.id] then
+              room:broadcastPlaySound("./packages/hidden-clouds/audio/skill/yyfy_mj_daburu_riichi")
+            else
+              turn:broadcastSkillInvoke("yyfy_mj_riichi")
+            end
+            room:sendLog{ type = "#yyfy_mj_riichi_log", arg = turn._splayer:getScreenName(), toast = true }
           else
-            turn:broadcastSkillInvoke("yyfy_mj_riichi")
+            -- 对决模式只宣言听牌：不立直、不扣点
+            room:sendLog{ type = "#yyfy_mj_duel_declare_tenpai", arg = turn._splayer:getScreenName(), toast = true }
           end
-          room:sendLog{ type = "#yyfy_mj_riichi_log", arg = turn._splayer:getScreenName(), toast = true }
+          if RULES.duelMode then state.duel_declared = true end
           discardId = result[1]
         else
           -- 取消：回到不立直分支，重新正常选牌切一张
           state.riichi_discardables = nil
+          if RULES.duelMode then state.duel_pending_declare = nil end
           local r2 = room:askToCards(turn, buildDiscardAsk(false))
           if type(r2) == "table" and r2[1] then discardId = r2[1] end
         end
@@ -2992,8 +3459,17 @@ function M.PlayRound(room, state)
       local nd = state.new_draw_id[turn.id]
       local handIds = turn:getCardIds("h")
       local forbid = ((not RULES.kuikaeAllowed) and state.kuikae_forbid[turn.id]) or {}
+      local allowTypes = state.riichi_discardables
       local pick
-      if nd and table.contains(handIds, nd) and not forbid[cardTypeOf(nd)] then
+      if allowTypes then
+        if nd and table.contains(handIds, nd) and allowTypes[cardTypeOf(nd)] then
+          pick = nd
+        else
+          for _, id in ipairs(handIds) do
+            if allowTypes[cardTypeOf(id)] then pick = id break end
+          end
+        end
+      elseif nd and table.contains(handIds, nd) and not forbid[cardTypeOf(nd)] then
         pick = nd
       else
         for _, id in ipairs(handIds) do
@@ -3046,6 +3522,31 @@ function M.PlayRound(room, state)
       state.riichi_waits[turn.id] = waits
       local text = Fk:translate("yyfy_mj_status_riichi") .. " " .. waitsText(waits)
       room:setPlayerProperty(turn, "handAreaOverlay", text)
+    end
+    if RULES.duelMode then
+      M.DuelTryDeclare(room, state, turn)
+    end
+    if RULES.duelMode and state.duel_declared then
+      state.duel_declared = false
+      state.riichi_discardables = nil
+      state.duel_pending_declare = nil
+      local attacker = turn
+      -- 以切牌后的手牌重新计算听牌，门清宣言时选牌不同会得到不同听牌
+      state.duel_waits[attacker.id] = M.GetWaits(handTypes(attacker), state.melds[attacker.id])
+      local defender
+      for _, p in ipairs(activePlayers(state)) do
+        if p ~= attacker then defender = p break end
+      end
+      state.duel_phase = "B"
+      state.duel_attacker = attacker
+      state.duel_defender = defender
+      state.duel_guessed = {}
+      state.duel_hidden = {}
+      local bres = M.PlayDuelPhaseB(room, state, attacker, defender)
+      if bres == "win" then return "win" end
+      if bres == "ended" then return nil end
+      if bres == "exhaustive" then return "exhaustive" end
+      return bres
     end
     -- 弃牌后刷新本人左上角状态（向听数 / 听牌 / 已立直 + 振听/无役提示）
     M.UpdateStatus(room, state, turn)
@@ -3424,6 +3925,14 @@ function M.RestartRound(room, state)
   end
   state.riichi_discardables = nil
   state.haitei_draw = false
+  state.duel_phase = "A"
+  state.duel_attacker = nil
+  state.duel_defender = nil
+  state.duel_waits = {}
+  state.duel_guessed = {}
+  state.duel_hidden = {}
+  state.duel_declared = false
+  state.duel_pending_declare = nil
   -- 回收处理区（弃牌展示区）
   local proc = table.simpleClone(room.processing_area)
   if #proc > 0 then room:moveCardTo(proc, Card.DrawPile, nil, fk.ReasonJustMove, skill_name) end
@@ -3528,7 +4037,7 @@ function M.Init(room, players, skill_name)
   -- 庄(东) → 南(人机) → 闲(西) → 北(人机) 的四座环形座位。
   local allPlayers = players
   local is_dummy = {}
-  if realCount == 2 then
+  if realCount == 2 and not RULES.duelMode then
     local other = (players[1] == dealer) and players[2] or players[1]
     local south = addDummyPlayer(room, other)
     local north = addDummyPlayer(room, dealer)
@@ -3588,8 +4097,16 @@ function M.Init(room, players, skill_name)
     abortive_draw = false, -- 本局是否为途中流局（听牌连庄/听牌终局不适用）
     nagashi_win = false, -- 本局是否为流局满贯（按和了处理连庄）
     fourth_kan_from = nil, -- 第四杠为大明杠时的放铳者 id（四杠子包牌责任）
+    duel_phase = "A", -- 对决模式：当前阶段 A / B
+    duel_attacker = nil, -- 对决模式：阶段B的听牌者（攻方）
+    duel_defender = nil, -- 对决模式：阶段B的猜牌者（守方）
+    duel_waits = {}, -- 对决模式：各玩家宣言听牌时固定的听牌集合
+    duel_guessed = {}, -- 对决模式：阶段B本局已猜过的牌型集合
+    duel_hidden = {}, -- 对决模式：阶段B本局扣下的和牌张数
+    duel_declared = false, -- 对决模式：本巡打出的牌是否为宣言听牌/立直宣言牌
+    duel_pending_declare = nil, -- 对决模式：门清切牌前已选择 "riichi" / "tenpai"，等待选牌确认
   }
-  -- 起始点数：四麻 / 二人 25000，三麻 35000（雀魂三麻规则）；人机不计点数
+  -- 起始点数：四麻 / 二人经典 25000，三麻 35000（雀魂三麻规则），二人对决 50000；人机不计点数
   local initPoints = startPointsOf(state)
   for i, p in ipairs(allPlayers) do
     state.discards[p.id] = {}
@@ -3673,9 +4190,18 @@ function M.Run(room, players, skill_name)
     --   听牌连庄（RULES.tenpaiRenchan）：关闭后庄家听牌流局不连庄；
     --   途中流局（abortive_draw）不受听牌连庄开关影响，始终连庄
     local willRenchan
+    local dealerWon = false
     if result == "win" then
       local lastWinner = state.lastWinner ---@cast lastWinner ServerPlayer?
-      local dealerWon = lastWinner ~= nil and lastWinner.id == state.dealer.id
+      dealerWon = lastWinner ~= nil and lastWinner.id == state.dealer.id
+    end
+    if RULES.duelMode then
+      if result == "win" then
+        willRenchan = dealerWon
+      else
+        willRenchan = true
+      end
+    elseif result == "win" then
       willRenchan = dealerWon and RULES.dealerWinRenchan
     elseif state.nagashi_win then
       -- 流局满贯按和了处理：庄家流满则按胡牌连庄开关决定是否连庄
@@ -3740,6 +4266,7 @@ function M.Run(room, players, skill_name)
       if (state.points[p.id] or 0) >= returnPts then reached = true break end
     end
     local function finishGame()
+      M.AwardKyotakuToTop(room, state)
       M.EndGameByPoints(room, state)
       unbanSortingAll()
     end
@@ -3749,7 +4276,25 @@ function M.Run(room, players, skill_name)
       for _, p in ipairs(activePlayers(state)) do
         if p ~= lastDealer then oppPts = state.points[p.id] or 0 end
       end
-      if roundBefore < 4 then
+      if RULES.duelMode then
+        if roundBefore == 4 then
+          local dealerTenpai = dealerWon
+            or (result == "exhaustive" and state.dealer_tenpai)
+          if not dealerTenpai then
+            finishGame()
+            return
+          end
+          if lastDealerPts <= oppPts then
+            -- 尾亲庄家听牌/和牌且点数不高于闲家：连庄
+          else
+            finishGame()
+            return
+          end
+        elseif roundBefore > 4 then
+          finishGame()
+          return
+        end
+      elseif roundBefore < 4 then
         -- 前 3 局：按普通连庄 / 过庄继续
       elseif roundBefore == 4 then
         if willRenchan then
