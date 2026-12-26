@@ -17,6 +17,16 @@ local RULES = {
   --     这两项由模式按房间人数与选项自动设置，不属于预设开关。
   twoPlayerMode = false,
   selfWear = true,
+  -- 0.2 二人麻将（对决模式 · 九州双人麻将）：
+  --     初始每人 50000 点，无击飞；A 阶段正常摸切（无荣和），
+  --     宣言听牌或立直后进入 B 阶段，由对手猜两张听牌。
+  duelMode = false,
+  duelStartScore = 50000,
+  duelAllowRiichi = true,
+  duelAllowChi = true,
+  duelDraws = 5,
+  duelPenalty = 1000,
+  duelTurns = 18,
   -- 1. 赤宝牌数量：0 = 无红五（五种数字各 4 张普通五）；
   --    1 = 三赤（0m / 0p / 0s 各 1 张）；2 = 四赤（筒子 2 张 0p + 2 张普通 5p）。
   --    三麻没有 5 万，红五只保留 0p / 0s（红五数量仍受本开关控制）。
