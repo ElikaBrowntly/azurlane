@@ -4,6 +4,7 @@ local lan = require "packages.hidden-clouds.pkg.lanwanle"
 local fate = require "packages.hidden-clouds.pkg.fate"
 local RoyalNavy = require "packages.hidden-clouds.pkg.RoyalNavy"
 local SakuraEmpire = require "packages.hidden-clouds.pkg.SakuraEmpire"
+local mahjong_girls = require "packages.hidden-clouds.pkg.mahjong_girls"
 local EagleUnion = require "packages.hidden-clouds.pkg.EagleUnion"
 local yyfy_token = require "packages.hidden-clouds.pkg.yyfy_token"
 local yugioh = require "packages.hidden-clouds.pkg.yugioh"
@@ -69,6 +70,7 @@ return {
   yugioh,
   RoyalNavy,
   SakuraEmpire,
+  mahjong_girls,
   EagleUnion,
   yyfy_token,
   skin,

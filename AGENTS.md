@@ -7,6 +7,7 @@ This repository contains the FreeKill extension `hidden-clouds` (夜隐浮云). 
 - `init.lua` registers subpackages. Keep `yyfy_mahjong_tiles` registered for client checks. The mode prints its own wall, so adding the card pack to the draw pile would duplicate tiles.
 - `functions.lua` provides shared helpers. Check callers across `pkg/` before changing them.
 - `pkg/gamemodes/` contains Mahjong and hegemony. Mahjong settings, presets, and gameplay live in `yyfy_mahjong_mode.lua`, `yyfy_mahjong_rules.lua`, and `yyfy_mahjong_engine.lua`, respectively. The rule skill in `rule_skills/` calls `M.Run`.
+- Prefix Mahjong generals with `yyfy_mj__`. Register them in `pkg/mahjong_girls/effects.lua` and keep each skill's hooks in its own file under `pkg/mahjong_girls/skills/`.
 - `qml/` contains dialogs and `qml/models/` contains their models. Store media in `image/`, `audio/`, and `videos/`.
 
 ## Development and Testing
