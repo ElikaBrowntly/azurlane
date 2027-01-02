@@ -162,6 +162,7 @@ GraphicsBox {
       }
     }
     if (valid(d.winTileId)) out.push({ id: d.winTileId, gap: true });
+    else if (d.winTileName) out.push({ name: d.winTileName, number: 1, gap: true });
     return out;
   }
 

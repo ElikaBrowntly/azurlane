@@ -21,6 +21,8 @@ local M = {}
 -- 通过组合各开关状态形成不同的预设规则。
 --------------------------------------------------------------------------
 local RULES = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_rules"
+local TableView = require "packages.hidden-clouds.pkg.gamemodes.yyfy_mahjong_table"
+local Talents = require "packages.hidden-clouds.pkg.mahjong_girls.effects"
 
 --------------------------------------------------------------------------
 -- 三麻（三人麻将）判定与参数
@@ -153,7 +155,7 @@ end
 -- 里宝牌文字：默认隐藏，仅当立直家胡牌时才揭晓（杠里宝可独立于杠表宝增减）
 local function uraDoraTexts(state)
   local ret = {}
-  for i = 5, 4 + (state.ura_count or 1) do
+  for i = 6, 5 + (state.ura_count or 1) do
     local ind = state.indicator[i]
     if ind then table.insert(ret, Fk:translate(TYPE_TO_NAME[nextDora(cardTypeOf(ind))])) end
   end
@@ -1060,10 +1062,11 @@ local function selfWindOf(state, p)
   return 27 + (selfIdx - dealerIdx + seatN) % seatN
 end
 
--- 门前清：暗杠不破门清；明杠 / 加杠 / 吃 / 碰均破门清
-local function isMenzenMelds(melds)
-  for _, m in ipairs(melds or {}) do
-    if m.type ~= "kan_closed" then return false end
+function M.IsMenzen(state, p)
+  for _, m in ipairs(state.melds[p.id] or {}) do
+    if m.type ~= "kan_closed" and not Talents.call(state, p, "preservesMenzen", m) then
+      return false
+    end
   end
   return true
 end
@@ -1178,11 +1181,7 @@ local function computeFu(state, p, info, form, waitType, winGroup)
   if not form or form.kokushi then return nil end
   if form.seven then return 25 end
   local melds = state.melds[p.id] or {}
-  -- 门前清：暗杠不破坏门前清
-  local closedHand = true
-  for _, m in ipairs(melds) do
-    if m.type ~= "kan_closed" then closedHand = false break end
-  end
+  local closedHand = M.IsMenzen(state, p)
   local fu = 20
   local roundWind = roundWindOf(state.round, state.player_count)
   local selfWind = selfWindOf(state, p)
@@ -1256,8 +1255,9 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
     han = han + val
     table.insert(yaku, { key = key, han = val })
   end
-  -- 副露减番：三色同顺/三色同刻/一气通贯/混一色/清一色，玩家有任何副露均 -1 番
-  local openPenalty = (#melds > 0) and -1 or 0
+  -- 副露减番：三色同顺/三色同刻/一气通贯/混一色/清一色，未保持门前清时减 1 番
+  local menzen = M.IsMenzen(state, p)
+  local openPenalty = menzen and 0 or -1
 
   if form and form.kokushi then
     -- 国士无双：十三面听为双倍役满；天和/地和/人和可与之复合
@@ -1385,16 +1385,16 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   if form and form.seven then
     -- 七对子（七对子必然门前清，可叠加门前清自摸）
     addYaku("yyfy_yaku_chiitoi", 2)
-    if info.tsumo and isMenzenMelds(melds) then
+    if info.tsumo and menzen then
       addYaku("yyfy_yaku_tsumo", 1)
     end
   elseif form then
     -- 门前清自摸
-    if info.tsumo and isMenzenMelds(melds) then
+    if info.tsumo and menzen then
       addYaku("yyfy_yaku_tsumo", 1)
     end
     -- 平和：门前清、四面子全顺子、雀头非役牌（三元牌/场风/自风）、胡牌张为两面听
-    if isMenzenMelds(melds) and waitType == "ryanmen" and isPinfuForm(form, roundWind, selfWind) then
+    if menzen and waitType == "ryanmen" and isPinfuForm(form, roundWind, selfWind) then
       addYaku("yyfy_yaku_pinhu", 1)
     end
     -- 役牌（白发中 + 场风 + 自风）
@@ -1483,7 +1483,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
       addYaku("yyfy_yaku_sanankou", 2)
     end
     -- 一杯口 / 二杯口（门前清）
-    if isMenzenMelds(melds) then
+    if menzen then
       local dup = 0
       for _, c in pairs(seqCounts) do
         if c == 2 then dup = dup + 1 end
@@ -1503,7 +1503,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   for _, t in ipairs(all) do
     if isYaochu(t) then tanyao = false break end
   end
-  if tanyao and (RULES.kuitan or isMenzenMelds(melds)) then
+  if tanyao and (RULES.kuitan or menzen) then
     addYaku("yyfy_yaku_tanyao", 1)
   end
   -- 混一色 / 清一色
@@ -1518,7 +1518,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
     if hasHonor then
       addYaku("yyfy_yaku_honitsu", 3 + openPenalty)
     else
-      addYaku("yyfy_yaku_chinitsu", 5 + openPenalty)
+      addYaku("yyfy_yaku_chinitsu", 6 + openPenalty)
     end
   end
   -- 混全带幺 / 纯全带幺
@@ -1666,7 +1666,7 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
   end
   if RULES.uraDora and state.riichi[p.id] then
     local uraHan = 0
-    for i = 5, 4 + (state.ura_count or 1) do
+    for i = 6, 5 + (state.ura_count or 1) do
       local ind = state.indicator[i]
       if ind then
         uraHan = uraHan + countType(all, nextDora(cardTypeOf(ind)))
@@ -1691,7 +1691,9 @@ function M.EvalYaku(state, p, info, tilesOverride, formOverride, waitOverride, w
     local c = id and Fk:getCardById(id)
     if c and c.name:find("yyfy_0", 1, true) then akaHan = akaHan + 1 end
   end
-  for _, id in ipairs(p:getCardIds("h")) do countAka(id) end
+  for _, id in ipairs(p:getCardIds("h")) do
+    if id ~= info.virtualId then countAka(id) end
+  end
   for _, m in ipairs(melds) do
     for _, id in ipairs(m.cards or {}) do countAka(id) end
   end
@@ -1751,7 +1753,7 @@ end
 ---@param extraTile? integer 荣时被打出的弃牌类型（并入手牌后才有 14 张）
 ---@return boolean, table|nil
 function M.CanSettle(state, p, info, extraTile)
-  local tiles = handTypes(p)
+  local tiles = info.evalTiles and table.simpleClone(info.evalTiles) or handTypes(p)
   if extraTile then table.insert(tiles, extraTile) end
   if not M.CanWin(tiles, state.melds[p.id]) then return false end
   local ev = M.BestEval(state, p, info, tiles)
@@ -1881,7 +1883,7 @@ function M.BroadcastResult(room, state, winner, info, ev, score)
   local uraRevealed = RULES.uraDora and state.riichi[winner.id] ~= nil
   local uraCount = state.ura_count or 1
   if uraRevealed then
-    for i = 5, 4 + uraCount do
+    for i = 6, 5 + uraCount do
       pushIndicator(uraNames, uraNumbers, state.indicator[i])
     end
   end
@@ -1898,8 +1900,8 @@ function M.BroadcastResult(room, state, winner, info, ev, score)
       handIds = handIds,
       meldCards = meldCards,
       meldLens = meldLens,
-      winTileId = winTileId,
-      winTileName = (not winTileId) and info.winTile and TYPE_TO_NAME[info.winTile] or nil,
+      winTileId = not info.virtualId and winTileId or nil,
+      winTileName = (info.virtualId or not winTileId) and info.winTile and TYPE_TO_NAME[info.winTile] or nil,
       yaku = yakuList,
       han = ev.han,
       fu = ev.fu,
@@ -1974,7 +1976,7 @@ end
 ---@param opts? table { giveKyotaku = false 时本次不收场供（一炮多响中非第一位荣家） }
 function M.SettleWin(room, state, winner, info, opts)
   -- 荣时弃牌尚未入手，需并入后才够 14 张，否则役判定会漏掉该面子
-  local evalTiles
+  local evalTiles = info.evalTiles
   if not info.tsumo and info.winTile then
     evalTiles = handTypes(winner)
     table.insert(evalTiles, info.winTile)
@@ -2093,11 +2095,20 @@ end
 -- refill 为真时（三麻拔北补花）先从牌山末端移一张进岭上，保持王牌山 14 张，
 -- 与真实补花等价（每拔一次北，活牌山少一张）。
 function M.TakeRinshanTile(room, state, p, refill)
-  if refill and #state.live > 0 then
-    table.insert(state.rinshan, table.remove(state.live, #state.live))
+  if #state.rinshan == 0 and not refill then return nil end
+  -- 岭上取牌即补山，与翻牌时机无关。拔北补进岭上队列。
+  local wall = state.wall
+  if #state.live > 0 then
+    state.reserve = state.reserve or {}
+    table.insert(refill and state.rinshan or state.reserve, table.remove(state.live))
+    if wall then
+      if refill then table.insert(wall.queue, wall.rear) end
+      wall.rear = wall.rear + 1
+    end
   end
-  if #state.rinshan == 0 then return nil end
   local id = table.remove(state.rinshan, 1)
+  if not id then return nil end
+  if wall then wall.removed = wall.removed | (1 << table.remove(wall.queue, 1)) end
   room:moveCardTo(id, Card.PlayerHand, p, fk.ReasonJustMove, state.skill_name, nil, false, p)
   state.last_drawn[p.id] = cardTypeOf(id)
   state.new_draw_id[p.id] = id
@@ -2107,6 +2118,11 @@ end
 
 function M.OnKan(room, state, p, kanKind, kanTile, deferDora, kanFrom)
   local skill_name = state.skill_name
+  -- 连杠时先兑现上一次延迟翻牌，避免两个明杠共用一次翻牌。
+  if state.pending_kan_dora then
+    state.pending_kan_dora = false
+    M.RevealKanDora(room, state)
+  end
   state.kan_count = state.kan_count + 1
   -- 记录"第四杠"的来源：若是大明杠，该放铳者对四杠子负有包牌责任
   if state.kan_count == 4 then
@@ -2134,11 +2150,7 @@ end
 -- 翻出杠宝牌（表宝牌与里宝牌各自受开关控制，可独立增减）
 function M.RevealKanDora(room, state)
   if RULES.kanOmoteDora then
-    state.dora_count = math.min(state.dora_count + 1, 4)
-    -- 活牌山底一张移入王牌山（指示堆末尾）
-    if #state.live > 0 then
-      table.insert(state.indicator, table.remove(state.live, #state.live))
-    end
+    state.dora_count = math.min(state.dora_count + 1, 5)
     -- 更新指示牌 banner（文字显示表宝牌，如“3索”）
     room:setBanner("@yyfy_mj_dora", omoteDoraTexts(state))
     local newInd = state.indicator[state.dora_count]
@@ -2149,7 +2161,7 @@ function M.RevealKanDora(room, state)
     refreshAllDoraMarks(room, state)
   end
   if RULES.kanUraDora then
-    state.ura_count = math.min((state.ura_count or 1) + 1, 4)
+    state.ura_count = math.min((state.ura_count or 1) + 1, 5)
   end
 end
 
@@ -2204,7 +2216,7 @@ end
 -- 同类按座次（弃牌者起）解析。
 -- AI（p.id<0）不参与询问，直接贪心取优先级最高的可行动作。
 -- 返回 "ron"（已结算）或 "ended" 或 { player=, kind=, combos= } 或 nil
-function M.CheckClaims(room, state, discardingPlayer, dType)
+function M.CheckClaims(room, state, discardingPlayer, dType, ronOnly)
   local order = seatOrderFrom(state, discardingPlayer)
   local nextP = nextSeat(state, discardingPlayer)
   local houtei = #state.live == 0 and not state.kan_discard_pending
@@ -2219,7 +2231,7 @@ function M.CheckClaims(room, state, discardingPlayer, dType)
   for _, p in ipairs(order) do
     if p ~= discardingPlayer and not isDummy(state, p) then
       local acts = {}
-      local canMeld = not state.riichi[p.id] -- 立直后不可吃碰杠（仍可荣）
+      local canMeld = not ronOnly and not state.riichi[p.id]
       -- 荣（须能胡、非振听、且达到番缚；弃牌并入手牌后才有 14 张）
       local tiles13 = handTypes(p)
       local waits = M.GetWaits(tiles13, state.melds[p.id])
@@ -2439,6 +2451,7 @@ function M.ApplyClaim(room, state, discardingPlayer, claim, dType)
     -- 碰后本巡不得立即加杠，需等到自己下一次行动（摸牌）才可选择加杠
     state.no_kakan[p.id] = true
   elseif claim.kind == "kan" then
+    Talents.beforeKan(state, p, true, cardTypeOf, M.GetWaits)
     takeDiscard()
     local picked = {}
     for _, id in ipairs(handIds) do
@@ -2578,11 +2591,61 @@ end
 
 -- 摸牌 + 自摸胡询问
 -- 返回 "win" / "ended" / "no_tile" / nil
-local function doTurnDraw(room, state, turn, fromRinshan)
+local function publishTable(room, state, turn)
+  TableView.publish(room, state, turn, selfWindOf, RULES.omoteDora, omoteDoraTypes(state), TYPE_TO_NAME)
+end
+
+local skillApi = {
+  engine = M, tileType = cardTypeOf, names = TYPE_TO_NAME,
+  clearDraw = clearNewDrawMark, publish = publishTable,
+}
+
+-- 技能“弃”：入河、计振听、仅响应荣和。补摸由技能自行处理。
+function M.SkillDiscard(room, state, p, id, skillName, logType)
+  skillApi.clearDraw(room, state, p)
+  local prev = state.lastDiscard
+  if prev and room:getCardArea(prev.id) == Card.Processing then
+    room:moveCardTo(prev.id, Card.PlayerSpecial, prev.player, fk.ReasonJustMove,
+      state.skill_name, "yyfy_mj_discard", true, prev.player)
+  end
+  local t = cardTypeOf(id)
+  room:moveCardTo(id, Card.Processing, nil, fk.ReasonDiscard, skillName, nil, true, p)
+  table.insert(state.discards[p.id], t)
+  table.insert(state.discard_ids[p.id], id)
+  state.skill_discards[id] = true
+  state.lastDiscard = { id = id, type = t, player = p }
+  state.last_discard_riichi = false
+  state.last_discard_after_kan = state.after_kan_pending[p.id] == true
+  state.after_kan_pending[p.id] = nil
+  room:sendLog{ type = logType, arg = p._splayer:getScreenName(),
+    arg2 = Fk:translate(skillApi.names[t]), toast = true }
+  skillApi.publish(room, state, p)
+  local claim = M.CheckClaims(room, state, p, t, true)
+  if claim == "ron" then return "win" end
+  if claim == "ended" then return "ended" end
+  if claim == "abort" then return M.DoAbortiveDraw(room, state, "#yyfy_mj_triple_ron") end
+end
+
+function M.Exchange(room, state, p, chosen)
+  return Talents.call(state, p, "exchange", room, chosen, skillApi)
+end
+
+function M.BestRinshan(state, p)
+  return Talents.call(state, p, "bestDraw", cardTypeOf, M.GetWaits, function(info)
+    local ok, ev = M.CanSettle(state, p, info)
+    if not ok then return end
+    local weight = yakumanWeightSum(ev.yakuman or {})
+    local base = weight > 0 and 8000 * weight or basePoints(ev.han, ev.fu)
+    local pay = ceil100(base * 2)
+    return p == state.dealer and pay * 3 or pay + 2 * ceil100(base), ev.han
+  end)
+end
+
+local function doTurnDraw(room, state, turn, fromRinshan, replacement)
   local skill_name = state.skill_name
   local rinshan = fromRinshan
-  local haitei = false
-  if not fromRinshan then
+  local haitei = replacement and #state.live == 0 or false
+  if not fromRinshan and not replacement then
     if #state.live == 0 then return "no_tile" end
     local id = table.remove(state.live, 1)
     room:moveCardTo(id, Card.PlayerHand, turn, fk.ReasonJustMove, skill_name, nil, false, turn)
@@ -2597,8 +2660,16 @@ local function doTurnDraw(room, state, turn, fromRinshan)
   end
   -- 无论正常摸牌还是杠后岭上摸牌，都在此消费掉"杠后摸岭上"标记，避免泄漏到下一巡
   state.rinshan_pending = false
+  state.exchange_draw = not replacement and state.new_draw_id[turn.id] or nil
+  local exchange = turn.id < 0 and not replacement and M.Exchange(room, state, turn)
+  if exchange == "replaced" then
+    rinshan, haitei = false, #state.live == 0
+  elseif exchange then
+    return exchange
+  end
   -- 记录本巡摸到的是否为海底牌（最后一张牌山摸牌）：为真时禁止开杠（"只能切牌"）
   state.haitei_draw = haitei
+  publishTable(room, state, turn)
   -- 摸牌后刷新摸牌者手牌上的"宝牌"标记（新摸到的宝牌立即提示）
   refreshDoraMarks(room, state, turn)
   -- 摸牌后刷新左上角状态（向听数 / 听牌）
@@ -2607,6 +2678,10 @@ local function doTurnDraw(room, state, turn, fromRinshan)
   local chiihou = state.no_meld and state.first_draw[turn.id] and turn ~= state.dealer and not rinshan
   local info = { tsumo = true, haitei = haitei, rinshan = rinshan, winTile = state.last_drawn[turn.id] }
   if chiihou then info.chiihou = true end
+  if rinshan then
+    local result = Talents.call(state, turn, "onRinshan", room, skillApi)
+    if result then return result end
+  end
   -- 和牌资格：牌型成立 + 至少一个起胡役（仅红宝牌等宝牌役不能胡）
   if M.CanSettle(state, turn, info) then
     -- 明杠延迟翻宝牌（RULES.kanDoraImmediate 关闭）：若开杠者直接岭上自摸，
@@ -2614,6 +2689,7 @@ local function doTurnDraw(room, state, turn, fromRinshan)
     if state.pending_kan_dora then
       state.pending_kan_dora = false
       M.RevealKanDora(room, state)
+      publishTable(room, state, turn)
     end
     if turn.id > 0 then
       local prompt = chiihou and "#yyfy_mj_chiihou_prompt" or "#yyfy_mj_tsumo_prompt"
@@ -2740,11 +2816,11 @@ end
 function M.DuelTryDeclare(room, state, p)
   if not RULES.duelMode or state.duel_declared or state.riichi[p.id] then return false end
   -- 门清在摸牌后、切牌前已经询问过，切牌后不再询问
-  if isMenzenMelds(state.melds[p.id]) then return false end
+  if M.IsMenzen(state, p) then return false end
   local waits = M.GetWaits(handTypes(p), state.melds[p.id])
   if next(waits) == nil then return false end
   local hasYakuWait = false
-  if isMenzenMelds(state.melds[p.id]) then
+  if M.IsMenzen(state, p) then
     -- 门前清：阶段B只能自摸，门前清自摸和本身即为起胡役
     hasYakuWait = true
   else
@@ -2756,7 +2832,7 @@ function M.DuelTryDeclare(room, state, p)
     end
   end
   local enoughPoints = (not RULES.tobi) or state.points[p.id] >= 1000
-  local canRiichi = isMenzenMelds(state.melds[p.id]) and enoughPoints and RULES.duelAllowRiichi
+  local canRiichi = M.IsMenzen(state, p) and enoughPoints and RULES.duelAllowRiichi
   if not canRiichi and not hasYakuWait then return false end
   local declareRiichi, declareTenpai = false, false
   if p.id > 0 then
@@ -2813,7 +2889,7 @@ function M.DuelPreDeclare(room, state, p)
     or state.duel_pending_declare then
     return false
   end
-  if not isMenzenMelds(state.melds[p.id]) then return false end
+  if not M.IsMenzen(state, p) then return false end
   local discardables = M.RiichiDiscardables(handTypes(p), state.melds[p.id])
   if next(discardables) == nil then return false end
   local enoughPoints = (not RULES.tobi) or state.points[p.id] >= 1000
@@ -2845,6 +2921,7 @@ end
 -- 对决模式阶段B：守方猜两张，未猜中则攻方连摸 duelDraws 张；
 -- 返回 "win" / "exhaustive" / "ended"
 function M.PlayDuelPhaseB(room, state, attacker, defender)
+  publishTable(room, state, attacker)
   local skill_name = state.skill_name
   if state.lastDiscard then
     local prevId = state.lastDiscard.id
@@ -2952,6 +3029,7 @@ function M.PlayDuelPhaseB(room, state, attacker, defender)
 
   local handleDrawn
   handleDrawn = function(id, t, isRinshan)
+    publishTable(room, state, attacker)
     -- 让玩家看清摸到的牌再处理：和牌询问 / 开杠询问 / 亮出 / 扣下
     room:delay(700)
     local winInfo = {
@@ -3021,11 +3099,15 @@ function M.PlayDuelPhaseB(room, state, attacker, defender)
     if canWin then
       room:moveCardTo(id, Card.DrawPile, nil, fk.ReasonJustMove, skill_name, nil, false)
       table.insert(state.duel_hidden, t)
+      publishTable(room, state, attacker)
       room:doBroadcastNotify("ShowToast", "已扣下 " .. Fk:translate(TYPE_TO_NAME[t]) .. "，继续自摸", { attacker })
       room:delay(700)
     else
       room:moveCardTo(id, Card.PlayerSpecial, attacker, fk.ReasonDiscard, skill_name, "yyfy_mj_discard", true, attacker)
       table.insert(state.discards[attacker.id], t)
+      table.insert(state.discard_ids[attacker.id], id)
+      state.duel_last_reveal = id
+      publishTable(room, state, attacker)
       room:sendLog{ type = "#yyfy_mj_duel_reveal", arg = attacker._splayer:getScreenName(), arg2 = Fk:translate(TYPE_TO_NAME[t]), toast = true }
       room:delay(700)
     end
@@ -3128,6 +3210,9 @@ end
 
 -- 打一整局，返回 "win" / "exhaustive" / nil（游戏已结束）
 function M.PlayRound(room, state)
+  state.table_riichi = {}
+  state.duel_last_reveal = nil
+  publishTable(room, state, state.dealer)
   local players = state.players
   room:sendLog{ type = "#yyfy_mj_round", arg = state.round, arg2 = state.dealer._splayer:getScreenName(), toast = true }
   room:delay(1300)
@@ -3140,6 +3225,23 @@ function M.PlayRound(room, state)
     return nil
   end
 
+  state.exchange_draw = state.new_draw_id[state.dealer.id]
+  local initial = state.dealer.id < 0 and M.Exchange(room, state, state.dealer)
+  if initial == "ended" then return nil end
+  if initial == "replaced" then
+    local dealer = state.dealer
+    refreshDoraMarks(room, state, dealer)
+    M.UpdateStatus(room, state, dealer)
+    publishTable(room, state, dealer)
+    local info = { tsumo = true, winTile = state.last_drawn[dealer.id] }
+    if M.CanSettle(state, dealer, info) and (dealer.id < 0 or room:askToSkillInvoke(dealer,
+      { skill_name = "yyfy_mj_tsumo", prompt = "#yyfy_mj_tsumo_prompt" })) then
+      if not M.SettleWin(room, state, dealer, info) then return nil end
+      return "win"
+    end
+  elseif initial then
+    return initial
+  end
   local activeN = 0
   for _, p in ipairs(state.players) do
     if not isDummy(state, p) then activeN = activeN + 1 end
@@ -3174,6 +3276,7 @@ function M.PlayRound(room, state)
     -- 摸牌（正常轮次）
     if needDraw then
       local r = doTurnDraw(room, state, turn, false)
+      if r == "exhaustive" then return r end
       if r == "win" then return "win" end
       if r == "ended" then return nil end
       if r == "no_tile" then
@@ -3182,6 +3285,7 @@ function M.PlayRound(room, state)
       canKita = true
     end
 
+    ::chooseAction::
     -- 九种九牌：第一次打牌前，手中有九种以上幺九牌时可宣告流局
     -- 拔北等鸣牌发生后（no_meld 为假）不能再宣告
     if RULES.nineTerminals and state.no_meld and turn.id > 0 and not state.kyuushu_asked[turn.id]
@@ -3219,7 +3323,7 @@ function M.PlayRound(room, state)
       local enoughPoints = (not RULES.tobi) or state.points[turn.id] >= 1000
       if RULES.duelMode then
         M.DuelPreDeclare(room, state, turn)
-      elseif isMenzenMelds(state.melds[turn.id]) and enoughPoints
+      elseif M.IsMenzen(state, turn) and enoughPoints
         and (RULES.tailRiichi or not tailTurn) then
         local discardables = M.RiichiDiscardables(handTypes(turn), state.melds[turn.id])
         if next(discardables) ~= nil then
@@ -3271,6 +3375,7 @@ function M.PlayRound(room, state)
             local isAdd = choice:find("yyfy_mj_kakan_act::") ~= nil
             local tName = choice:split("::")[2]
             local t = NAME_TO_TYPE[tName]
+            Talents.beforeKan(state, turn, false, cardTypeOf, M.GetWaits)
             if isAdd then
               -- 抢杠检查（可能多家抢杠；对决模式只能自摸，无抢杠）
               local robbers = (not RULES.duelMode) and M.CheckChankan(room, state, turn, t) or {}
@@ -3327,7 +3432,7 @@ function M.PlayRound(room, state)
 
     -- 人机门清：摸牌后、切牌前决定是否宣言听牌
     if RULES.duelMode and turn.id < 0 and not state.riichi[turn.id]
-      and isMenzenMelds(state.melds[turn.id]) then
+      and M.IsMenzen(state, turn) then
       local discardables = M.RiichiDiscardables(handTypes(turn), state.melds[turn.id])
       if next(discardables) ~= nil then
         state.riichi_discardables = discardables
@@ -3343,6 +3448,7 @@ function M.PlayRound(room, state)
       end
       -- 杠后摸岭上 + 岭上开花检查
       local r = doTurnDraw(room, state, turn, true)
+      if r == "exhaustive" then return r end
       if r == "win" then return "win" end
       if r == "ended" then return nil end
       -- 三麻：杠后确实经历了摸牌（岭上），因此可以拔北
@@ -3369,7 +3475,7 @@ function M.PlayRound(room, state)
     if turn.id > 0 then markNewDraw(room, state, turn) end
     refreshDoraMarks(room, state, turn)
 
-    -- 打牌：真人直接在手牌区点选一张牌，点确定打出（不弹中央选牌框，框架 AskForUseActiveSkill 手牌区选牌）
+    -- 手牌区首次点选，再次点击同一张牌确认。
     local discardId
     if turn.id > 0 and state.riichi[turn.id] and not state.riichi_discardables then
       -- 已立直（非宣言回合）：只能摸切，自动打出刚摸的牌
@@ -3379,8 +3485,7 @@ function M.PlayRound(room, state)
       local function buildDiscardAsk(riichiMode)
         local params = {
           max_num = 1,
-          -- 非立直宣言时允许空选：玩家不选牌直接点确定即为摸切（打出刚摸的牌）
-          min_num = riichiMode and 1 or 0,
+          min_num = riichiMode and 1 or 0, -- 保留普通切牌超时的摸切兜底
           cancelable = riichiMode, -- 立直宣言界面提供取消按钮；取消即回到不立直分支
           skill_name = "yyfy_mj_play",
           prompt = "#yyfy_mj_discard_prompt",
@@ -3446,12 +3551,31 @@ function M.PlayRound(room, state)
           -- 取消：回到不立直分支，重新正常选牌切一张
           state.riichi_discardables = nil
           if RULES.duelMode then state.duel_pending_declare = nil end
-          local r2 = room:askToCards(turn, buildDiscardAsk(false))
-          if type(r2) == "table" and r2[1] then discardId = r2[1] end
+          M.UpdateStatus(room, state, turn)
         end
-      else
-        local result = room:askToCards(turn, buildDiscardAsk(false))
-        if type(result) == "table" and result[1] then discardId = result[1] end
+      end
+      if not discardId then
+        local params = buildDiscardAsk(false)
+        if state.exchange_draw and state.exchange_draw == state.new_draw_id[turn.id]
+          and Talents.call(state, turn, "canExchange") then
+          local id, exchange = Talents.call(state, turn, "askDiscard", params)
+          if exchange then
+            local result = M.Exchange(room, state, turn, id)
+            if result == "replaced" then
+              local r = doTurnDraw(room, state, turn, false, true)
+              if r == "ended" then return nil end
+              if r then return r end
+              goto chooseAction
+            end
+            if result == "ended" then return nil end
+            if result then return result end
+          else
+            discardId = id
+          end
+        else
+          local result = room:askToCards(turn, params)
+          if type(result) == "table" then discardId = result[1] end
+        end
       end
     end
     if not discardId then
@@ -3481,6 +3605,7 @@ function M.PlayRound(room, state)
       if turn.id <= 0 then room:delay(500) end
     end
     if not discardId then return nil end
+    state.exchange_user = nil -- 正常切牌结束本回合，杠与补摸不刷新
     local dType = cardTypeOf(discardId)
     -- 喰い替え禁打状态在本巡弃牌后解除
     state.kuikae_forbid[turn.id] = nil
@@ -3506,6 +3631,8 @@ function M.PlayRound(room, state)
     state.lastDiscard = { id = discardId, type = dType, player = turn }
     -- 古役判定用：这张弃牌是否为立直宣言牌 / 是否紧接在开杠之后
     state.last_discard_riichi = (state.riichi[turn.id] and state.riichi_discardables) and true or false
+    if state.last_discard_riichi then state.table_riichi[turn.id] = discardId end
+    publishTable(room, state, turn)
     state.last_discard_after_kan = state.after_kan_pending[turn.id] == true
     state.after_kan_pending[turn.id] = nil
     -- 立直者已摸过牌且本巡仍未和：一发失效
@@ -3561,6 +3688,7 @@ function M.PlayRound(room, state)
     if state.pending_kan_dora then
       state.pending_kan_dora = false
       M.RevealKanDora(room, state)
+      publishTable(room, state, turn)
     end
     if claim ~= nil then
       -- 第四杠后打出的牌被副露：不再判定四杠散了
@@ -3574,6 +3702,7 @@ function M.PlayRound(room, state)
         canKita = false
       else
         turn = claim.player
+        publishTable(room, state, turn)
         room:setCurrent(turn)
         needDraw = false
         -- 三麻：碰后没有摸牌，不能立即拔北；杠后已摸岭上，可以拔北
@@ -3585,6 +3714,7 @@ function M.PlayRound(room, state)
             return M.DoAbortiveDraw(room, state, "#yyfy_mj_five_kan")
           end
           local r = doTurnDraw(room, state, turn, true)
+          if r == "exhaustive" then return r end
           if r == "win" then return "win" end
           if r == "ended" then return nil end
           -- 第四次杠：岭上未自摸时仍需打一张，之后（无人荣和且无人副露）判定四杠散了
@@ -3816,18 +3946,20 @@ end
 -- 建牌山 / 发牌 / 开局 / 重开
 --------------------------------------------------------------------------
 
--- 洗牌并分割活牌山与王牌山（王牌山 14 张：前 4 岭上，其后 8 张指示牌）
+-- 洗牌并分割活牌山与王牌山（王牌山 14 张：前 4 岭上，其后 10 张指示牌）
 function M.BuildWalls(room, state)
   local all = table.simpleClone(room.draw_pile)
   room:shuffleTable(all)
-  -- 王牌山固定 14 张（4 岭上 + 8 指示牌 + 2 备用），其余为活牌山：
+  -- 王牌山固定 14 张（4 岭上 + 10 指示牌），其余为活牌山：
   -- 四麻 136 张 → 活牌 122；三麻 108 张 → 活牌 94
   local total = #all
   state.live = table.slice(all, 1, total - 13)
   local rest = {}
   for i = total, total - 13, -1 do table.insert(rest, all[i]) end
   state.rinshan = table.slice(rest, 1, 5)        -- 岭上 4 张
-  state.indicator = table.slice(rest, 5, 13)     -- 指示牌 8 张（前 4 表指示，后 4 里指示）
+  state.indicator = table.slice(rest, 5, 15)     -- 前五张表指示，后五张里指示
+  state.wall = { capacity = total, rear = 14, removed = 0, queue = { 0, 1, 2, 3 } }
+  state.reserve = {}
   if RULES.omoteDora then
     room:setBanner("@yyfy_mj_dora", omoteDoraTexts(state))
   end
@@ -3852,10 +3984,18 @@ end
 
 -- 发牌：每人 13 张，庄家 14 张
 function M.DealInitial(room, state)
+  state.exchange_user = nil
+  state.skill_discards = {}
+  state.rinshanEligible = nil
+  Talents.prepareDeal(room, state, cardTypeOf)
   for _ = 1, 3 do
     for _, p in ipairs(state.players) do dealTo(state, p, 4) end
   end
   for _, p in ipairs(state.players) do dealTo(state, p, 1) end
+  if state.talents then
+    state.new_draw_id[state.dealer.id] = state.live[1]
+    state.last_drawn[state.dealer.id] = cardTypeOf(state.live[1])
+  end
   dealTo(state, state.dealer, 1)
 end
 
@@ -4126,6 +4266,7 @@ function M.Init(room, players, skill_name)
     end
   end
   room:setTag("yyfy_mj_state", state)
+  Talents.bind(room, state)
   updateDealerMark(room, state)
   updateRoles(room, state)
   M.BuildWalls(room, state)

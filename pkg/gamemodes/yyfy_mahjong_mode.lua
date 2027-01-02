@@ -7,8 +7,16 @@
 -- 庄家随机东起（主公），逆时针行牌，门风随庄家旋转、场风东/南，均计入起胡役。
 -- 占位牌由 yyfy_mahjong_tiles 提供，具体牌面由作者后续补充。
 
+local Talents = require "packages.hidden-clouds.pkg.mahjong_girls.effects"
 local desc_yyfy_mahjong = [[
   # 夜隐浮云·麻将
+
+  牌桌外观可选「雀魂风格」或「线下牌桌」，不改变规则。点击桌布按钮可选择本地图片，仅自己可见。
+
+  四人可额外开启「天才麻将少女」，每人独立选将，可重复，沿用所选规则预设。
+  - 切牌：点击手牌使其上浮，再点同一张确认。点其他可用牌可改选。
+  - 制衡：你的回合限一次，立直前，摸牌（含庄家起手第十四张、岭上）后，可点手牌上方的「制衡」，再选牌确认弃一摸一。再次点按钮取消，不开启则正常切牌。弃牌进河、计振听，仅能荣和。补摸不能连续制衡，活牌山为空时不能发动。
+  - 岭上开花：每局起手保证一组暗刻。你的杠不破坏门前清，吃和未升级的碰仍破坏门前清。开杠前已听且杠后仍听，可将岭上牌视为得点最高的和牌张自摸。按视为的牌计算宝牌，未替换实体牌。
 
   <font color='red' >基于雀魂（立直麻将）规则的二人 / 三人 / 四人民间麻将。</font>
 
@@ -23,7 +31,7 @@ local desc_yyfy_mahjong = [[
   - 庄家起手 14 张，闲家 13 张；碰、杠、吃、立直、胡均在被切牌时询问。
   - 三赤：红五作赤宝牌计 1 番。有食断：副露后仍可断幺。无古役、无番缚（0 番按 1 番结算）。
   - 有振听：牌河含有自己听牌时不荣（可自摸）。有立直（含一发）。
-  - 每杠翻一张指示牌、摸岭上一张，四杠后除非岭上开花否则流局。
+  - 开杠摸岭上牌时从活牌山末端补山。杠宝牌、杠里宝牌及流局条件依所选规则；雀魂规明杠和加杠延迟翻牌，ML 规即时翻牌。
   - 流局听牌结算：1 人听其余各给 1000；2 人听两个没听者各给听牌者 1500；3 人听没听者给其他人各 1000。
   - 半庄共 8 局（东场 4 局 + 南场 4 局），结束后按点数排出 1-4 位；同分按东一局初始位次排序。
   - 有西入（地方规则开关）：南四过庄后若无人达到返し点（四麻 30000 / 三麻 40000），则由最初庄家续坐西一局（门风仍东、场风转西），此后每局结束有人达返し点立即终局（无刷分），最多打到北四强制结束。
@@ -189,7 +197,13 @@ local yyfy_mahjong_getLogic = function()
     if #ai_generals == 0 then ai_generals = all_generals end
 
     for _, p in ipairs(players) do
-      if p.id > 0 then
+      if Talents.enabled(room) then
+        local choice = p.id > 0 and room:askToChoice(p, {
+          choices = table.simpleClone(Talents.generals), skill_name = "yyfy_mahjong_girls",
+          prompt = "#yyfy_mj_pick", cancelable = false,
+        }) or room:tableRandomPick(Talents.generals)
+        p.general = Talents.skills[choice] and choice or Talents.generals[1]
+      elseif p.id > 0 then
         p.general = p._splayer:getAvatar() or "liubei"
       else
         p.general = room:tableRandomPick(ai_generals)
@@ -212,6 +226,9 @@ local yyfy_mahjong_getLogic = function()
       room:handleAddLoseSkills(p, "yyfy_mj_tsumo", nil, false, true)
       -- 三麻拔北（四麻不会触发，保留技能无副作用）
       room:handleAddLoseSkills(p, "yyfy_mj_kita", nil, false, true)
+      if Talents.enabled(room) and Talents.skills[p.general] then
+        room:handleAddLoseSkills(p, Talents.skills[p.general], nil, false, true)
+      end
     end
   end
 
@@ -281,6 +298,17 @@ local yyfy_mahjong_mode = fk.CreateGameMode {
     return draw, void
   end,
   ui_settings = {
+    W.SwitchRow {
+      _settingsKey = "yyfy_mj_talent",
+      title = "yyfy_mj_talent",
+      value = function(settings) return settings._mode and settings._mode.yyfy_mj_talent == true or false end,
+      visible = function(settings) return settings.playerNum == 4 end,
+    },
+    W.ComboRow {
+      _settingsKey = "yyfy_mj_table",
+      title = "yyfy_mj_table",
+      model = { "yyfy_mj_soul", "yyfy_mj_felt" },
+    },
     -- 4 人：三套预设（3 人时整项隐藏）
     W.ComboRow {
       _settingsKey = "yyfy_mj_rule_preset",
@@ -399,7 +427,7 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_kyuushu"] = "%arg 宣告九种九牌，本局流局",
   ["#yyfy_mj_nagashi"] = "%arg 流局满贯！",
 
-  ["#yyfy_mj_discard_prompt"] = "请选择一张牌打出（不选牌直接点确定即为摸切）",
+  ["#yyfy_mj_discard_prompt"] = "点选手牌，再点同一张打出",
   ["#yyfy_mj_kyuushu_prompt"] = "起手已有九种以上幺九牌，是否宣告九种九牌流局？",
   ["#yyfy_mj_tsumo_prompt"] = "自摸！是否和牌？",
   ["#yyfy_mj_chiihou_prompt"] = "地和！是否和牌？",
@@ -413,7 +441,7 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_claim_prompt"] = "请选择要发动的副露操作",
   ["#yyfy_mj_riichi_prompt"] = "是否立直：付出代价但胡牌时获得奖励？",
   ["#yyfy_mj_riichi_confirm_prompt"] = "确定立直吗？点击取消将放弃立直",
-  ["#yyfy_mj_riichi_discard_prompt"] = "立直宣言：请选择要打出的牌（之后不可改听）",
+  ["#yyfy_mj_riichi_discard_prompt"] = "立直：点选手牌，再点同一张确认（之后不可改听）",
   ["#yyfy_mj_act_prompt"] = "请选择操作",
   ["#yyfy_mj_kita_prompt"] = "手中持有北，是否拔北（从岭上补一张）？",
 
@@ -429,7 +457,7 @@ Fk:loadTranslationTable {
   ["#yyfy_mj_duel_declare_prompt"] = "听牌了：是否宣言听牌？（宣言后不可改听，立刻进入阶段B）",
   ["#yyfy_mj_duel_declare_pre_prompt"] = "可以立直或宣言听牌：选择后请打出一张能保持听牌的牌；也可以默听。",
   ["#yyfy_mj_duel_declare_pre_no_riichi_prompt"] = "可以宣言听牌：选择后请打出一张能保持听牌的牌；也可以默听。",
-  ["#yyfy_mj_duel_declare_discard_prompt"] = "宣言听牌：请选择要打出的牌（之后不可改听）",
+  ["#yyfy_mj_duel_declare_discard_prompt"] = "宣言听牌：点选手牌，再点同一张确认（之后不可改听）",
   ["#yyfy_mj_duel_declare_tenpai"] = "%arg 宣言听牌！",
   ["#yyfy_mj_duel_guess_prompt"] = "请猜测两张对手可能听牌的牌（已猜过的牌不可再选）",
   ["#yyfy_mj_duel_guess_hit"] = "%arg 猜中 %arg2！",
@@ -528,6 +556,26 @@ Fk:loadTranslationTable {
   ["yyfy_yk_daishichisei"] = "大七星",
   -- 人和（RULES.renhou）
   ["yyfy_yk_renhou"] = "人和",
+}
+
+-- 复用 LunarLtk 房间、客户端和请求处理。核心按桌游逐个 postLoad，
+-- 这里仅提供页面，避免重复初始化基础引擎。
+local base = Fk.boardgames.lunarltk
+Fk:addBoardGame {
+  name = "yyfy_mahjong",
+  engine = setmetatable({ postLoad = function() end }, { __index = base.engine }),
+  room_klass = base.room_klass,
+  client_klass = base.client_klass,
+  ui_settings = base.ui_settings,
+  page = { url = "packages/hidden-clouds/qml/YyfyMahjongRoom.qml" },
+}
+yyfy_mahjong_mode.game_name = "yyfy_mahjong"
+Fk:loadTranslationTable {
+  ["yyfy_mj_table"] = "牌桌外观",
+  ["@yyfy_mj_table_state"] = "牌桌",
+  ["yyfy_mj_talent"] = "天才麻将少女",
+  ["yyfy_mj_soul"] = "雀魂风格",
+  ["yyfy_mj_felt"] = "线下牌桌",
 }
 
 return yyfy_mahjong_mode
